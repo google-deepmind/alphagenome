@@ -95,6 +95,7 @@ conditioning inputs (`cell_conditioning=`) are prepared with
 
     models.v2.model_condition.ModelCondition
     models.v2.model_condition.from_curies
+    models.v2.model_condition.from_str
     models.v2.gene_counts_condition.from_anndata
     models.v2.gene_counts_condition.subsample
 ```

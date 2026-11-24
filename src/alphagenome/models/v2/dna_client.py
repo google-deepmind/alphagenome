@@ -517,7 +517,7 @@ def _convert_condition_to_proto(
   """Convert ontology terms or curies to unique list of OntologyTerm protos."""
   if isinstance(condition, model_condition.ModelCondition):
     return condition.to_proto()
-  return model_condition.from_curies(condition.split('_')).to_proto()
+  return model_condition.from_str(condition).to_proto()
 
 
 def validate_sequence_length(length: int):

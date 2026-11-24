@@ -53,6 +53,11 @@ class OntologyTest(parameterized.TestCase):
       ('too_many_colons', 'UBERON:0000005:0000005', 'Invalid ontology_curie'),
       ('missing_colon', 'foo_bar', "Invalid ontology_curie='foo_bar'"),
       (
+          'composite_curie',
+          'UBERON:0000178_CL:0001054',
+          'For composite CURIEs, pass separate terms',
+      ),
+      (
           'invalid_id',
           'UBERON:foo',
           r"invalid literal for int\(\) with base 10: 'foo'",
@@ -61,6 +66,21 @@ class OntologyTest(parameterized.TestCase):
   def test_invalid_curie_raises_error(self, curie: str, expected_error: str):
     with self.assertRaisesRegex(ValueError, expected_error):
       ontology.from_curie(curie)
+
+  def test_from_curies_bare_str_raises(self):
+    with self.assertRaisesRegex(
+        TypeError,
+        r'ontology_curies must be a sequence of CURIE strings, not str\. Pass',
+    ):
+      ontology.from_curies('UBERON:0000005')
+
+  def test_from_curies_bytes_raises_without_suggestion(self):
+    raw = b'UBERON:0000005'
+    with self.assertRaisesRegex(
+        TypeError,
+        r'^ontology_curies must be a sequence of CURIE strings, not bytes\.$',
+    ):
+      ontology.from_curies(raw)  # pyrefly: ignore[bad-argument-type]
 
 
 if __name__ == '__main__':

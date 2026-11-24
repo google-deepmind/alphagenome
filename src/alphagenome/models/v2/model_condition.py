@@ -15,7 +15,7 @@
 
 """Descriptors of a model condition."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable
 import dataclasses
 
 from alphagenome.data import ontology
@@ -71,7 +71,7 @@ class ModelCondition:
 
 
 def from_curies(
-    ontology_curies: Sequence[str],
+    ontology_curies: Iterable[str],
 ) -> ModelCondition:
   """Get a ModelCondition from a list of ontology curies.
 
@@ -79,12 +79,36 @@ def from_curies(
     ontology_curies: A list of ontology curies.
 
   Returns:
-      A ModelCondition with the ontology terms corresponding to the curies.
+    A ModelCondition with the ontology terms corresponding to the curies.
 
   Raises:
-    ValueError: If there are duplicate ontology types provided.
+    TypeError: If a bare string is passed instead of an iterable of CURIEs.
+    ValueError: If composite CURIEs are not split, a CURIE is invalid, or
+      duplicate ontology types are provided.
   """
-  ontology_terms = ontology.from_curies(ontology_curies)
+  if isinstance(ontology_curies, (str, bytes)):
+    if isinstance(ontology_curies, str):
+      parts = ontology_curies.split('_')
+      suggestion = (
+          f' Pass {parts!r} to from_curies(...) or use'
+          f' from_str({ontology_curies!r}).'
+      )
+    else:
+      suggestion = ''
+    raise TypeError(
+        'ontology_curies must be an iterable of CURIE strings, not'
+        f' {type(ontology_curies).__name__}.{suggestion}'
+    )
+  curies = list(ontology_curies)
+  for curie in curies:
+    if isinstance(curie, str) and '_' in curie and ':' in curie:
+      parts = curie.split('_')
+      raise ValueError(
+          f'Composite condition string {curie!r} cannot be passed as a single'
+          f' item to from_curies(...). Pass {parts!r} or use'
+          f' from_str({curie!r}).'
+      )
+  ontology_terms = ontology.from_curies(curies)
   ontology_types = [term.type for term in ontology_terms]
   if len(set(ontology_types)) != len(ontology_types):
     raise ValueError(f'Duplicate ontology types: {ontology_types}')
@@ -92,6 +116,27 @@ def from_curies(
   for term in ontology_terms:
     ontology_dict[term.type.name.lower()] = term
   return ModelCondition(**ontology_dict)
+
+
+def from_str(condition: str) -> ModelCondition:
+  """Creates a ModelCondition from a single or '_'-delimited CURIE string.
+
+  This is the inverse of `str(model_condition)`. For example, both
+  `'UBERON:0001159'` and `'UBERON:0000178_CL:0001054'` are accepted.
+
+  Args:
+    condition: A single ontology CURIE or `'_'`-joined composite CURIE string.
+
+  Returns:
+    A `ModelCondition` parsed from `condition`.
+
+  Raises:
+    ValueError: If `condition` is empty or contains invalid or duplicate
+      ontology terms.
+  """
+  if not condition:
+    raise ValueError('Condition string must be non-empty.')
+  return from_curies(condition.split('_'))
 
 
 def _term_from_proto(
