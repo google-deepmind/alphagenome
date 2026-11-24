@@ -101,10 +101,57 @@ class GeneCountsConditionTest(parameterized.TestCase):
     with self.assertRaisesRegex(ValueError, "duplicate gene ID detected"):
       gene_counts_condition.from_anndata(adata)
 
-  def test_from_anndata_negative_count(self):
-    adata = anndata.AnnData(X=np.array([[1, -1]], dtype=np.int32))
+  @parameterized.named_parameters(
+      ("negative_int", np.array([[1, -1]], dtype=np.int32)),
+      ("negative_float", np.array([[1.0, -0.5]], dtype=np.float32)),
+      (
+          "explicit_zero_sparse",
+          scipy.sparse.csr_matrix(
+              ([1, 0], [0, 1], [0, 2]), shape=(1, 2), dtype=np.int32
+          ),
+      ),
+  )
+  def test_from_anndata_nonpositive_count_raises(self, x):
+    adata = anndata.AnnData(X=x)
     adata.var_names = ["ENSG00000139618", "ENSG00000141510"]
     with self.assertRaisesRegex(ValueError, "count must be > 0"):
+      gene_counts_condition.from_anndata(adata)
+
+  @parameterized.named_parameters(
+      ("mixed_fractions", np.array([[1.8, 0.4]], dtype=np.float32)),
+      ("above_one_fractions", np.array([[1.8, 2.7]], dtype=np.float32)),
+      (
+          "sparse_fractions",
+          scipy.sparse.csr_matrix([[1.5, 0.0]], dtype=np.float64),
+      ),
+  )
+  def test_from_anndata_fractional_float_raises(self, x):
+    adata = anndata.AnnData(X=x)
+    adata.var_names = ["ENSG00000139618", "ENSG00000141510"]
+    with self.assertRaisesRegex(
+        ValueError, "counts must be raw integer UMI counts"
+    ):
+      gene_counts_condition.from_anndata(adata)
+
+  @parameterized.named_parameters(
+      ("nan", np.array([[np.nan, 1.0]], dtype=np.float32)),
+      ("pos_inf", np.array([[np.inf, 1.0]], dtype=np.float32)),
+      ("neg_inf", np.array([[-np.inf, 1.0]], dtype=np.float32)),
+  )
+  def test_from_anndata_nonfinite_float_raises(self, x):
+    adata = anndata.AnnData(X=x)
+    adata.var_names = ["ENSG00000139618", "ENSG00000141510"]
+    with self.assertRaisesRegex(ValueError, "count must be finite"):
+      gene_counts_condition.from_anndata(adata)
+
+  @parameterized.named_parameters(
+      ("int64_overflow", np.array([[2**31, 1]], dtype=np.int64)),
+      ("float64_overflow", np.array([[float(2**31), 1.0]], dtype=np.float64)),
+  )
+  def test_from_anndata_int32_overflow_raises(self, x):
+    adata = anndata.AnnData(X=x)
+    adata.var_names = ["ENSG00000139618", "ENSG00000141510"]
+    with self.assertRaisesRegex(ValueError, "count exceeds int32 maximum"):
       gene_counts_condition.from_anndata(adata)
 
   def test_from_anndata_zero_count_cell(self):
