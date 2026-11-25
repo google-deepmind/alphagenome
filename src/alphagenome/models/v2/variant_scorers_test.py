@@ -12,8 +12,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from typing import Any
+
 from absl.testing import absltest
 from absl.testing import parameterized
+from alphagenome.models.v2 import dna_client
 from alphagenome.models.v2 import dna_output
 from alphagenome.models.v2 import interval_scorers
 from alphagenome.models.v2 import variant_scorers
@@ -1104,6 +1107,60 @@ class TestTidyScores(absltest.TestCase):
         df_iv['scored_interval'].iloc[0],
         str(self.adata_interval_centric.uns['interval']),
     )
+
+  def test_get_recommended_scorers_accepts_client_enum_and_proto(self):
+    human_enum = variant_scorers.get_recommended_scorers(
+        dna_client.Organism.HOMO_SAPIENS
+    )
+    human_proto = variant_scorers.get_recommended_scorers(
+        dna_model_pb2_v1.ORGANISM_HOMO_SAPIENS
+    )
+    self.assertNotEmpty(human_enum)
+    self.assertEqual(human_enum, human_proto)
+    self.assertTrue(
+        any(
+            isinstance(s, variant_scorers.PolyadenylationScorer)
+            for s in human_enum
+        )
+    )
+    denoised = dna_output.OutputType.SC_GENE_EXPRESSION_DENOISED
+    self.assertFalse(any(s.requested_output == denoised for s in human_enum))
+
+    human_sc = variant_scorers.get_recommended_scorers(
+        dna_client.Organism.HOMO_SAPIENS, cell_conditioning=True
+    )
+    self.assertTrue(any(s.requested_output == denoised for s in human_sc))
+
+    mouse_enum = variant_scorers.get_recommended_scorers(
+        dna_client.Organism.MUS_MUSCULUS
+    )
+    mouse_proto = variant_scorers.get_recommended_scorers(
+        dna_model_pb2_v1.ORGANISM_MUS_MUSCULUS
+    )
+    self.assertNotEmpty(mouse_enum)
+    self.assertEqual(mouse_enum, mouse_proto)
+    self.assertFalse(
+        any(
+            isinstance(s, variant_scorers.PolyadenylationScorer)
+            for s in mouse_enum
+        )
+    )
+
+  def test_get_recommended_scorers_rejects_invalid_organism(self):
+    for bad in (
+        'HOMO_SAPIENS',
+        True,
+        ['HOMO_SAPIENS'],
+        dna_output.OutputType.ATAC,
+        variant_scorers.AggregationType.DIFF_MEAN,
+    ):
+      invalid_organism: Any = bad
+      with self.assertRaisesRegex(ValueError, 'Unsupported organism'):
+        variant_scorers.get_recommended_scorers(invalid_organism)
+    with self.assertRaisesRegex(ValueError, 'Unsupported organism'):
+      variant_scorers.get_recommended_scorers(
+          dna_model_pb2_v1.ORGANISM_UNSPECIFIED
+      )
 
 
 if __name__ == '__main__':

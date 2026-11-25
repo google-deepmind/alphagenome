@@ -22,6 +22,8 @@ from typing import TypeAlias
 
 from alphagenome.protos.v1 import dna_model_pb2 as dna_model_pb2_v1
 from alphagenome.models.v2 import dna_output
+from alphagenome.models.v2 import organism as organism_lib
+
 from alphagenome.protos.v2 import dna_model_pb2 as dna_model_pb2_v2
 import anndata
 import immutabledict
@@ -799,14 +801,40 @@ CELL_CONDITIONING_ONLY_OUTPUT_TYPES = frozenset(
 )
 
 
+_SUPPORTED_ORGANISMS: immutabledict.immutabledict[
+    int, dna_model_pb2_v1.Organism
+] = immutabledict.immutabledict(
+    {int(o.to_proto()): o.to_proto() for o in organism_lib.Organism}
+)
+
+
+def _normalize_organism(
+    organism: organism_lib.Organism | dna_model_pb2_v1.Organism.ValueType,
+) -> dna_model_pb2_v1.Organism:
+  """Converts an `Organism` enum or proto enum to a validated proto value."""
+  if isinstance(organism, organism_lib.Organism):
+    return organism.to_proto()
+  if (
+      isinstance(organism, int)
+      and not isinstance(organism, (bool, enum.Enum))
+      and (validated := _SUPPORTED_ORGANISMS.get(organism)) is not None
+  ):
+    return validated
+  raise ValueError(
+      f'Unsupported organism: {organism!r}. Expected a dna_client.Organism '
+      'or dna_model_pb2.Organism value.'
+  )
+
+
 def get_recommended_scorers(
-    organism: dna_model_pb2_v1.Organism,
+    organism: organism_lib.Organism | dna_model_pb2_v1.Organism.ValueType,
     cell_conditioning: bool = False,
 ) -> list[VariantScorerTypes]:
   """Returns the recommended variant scorers for a given organism.
 
   Args:
-    organism: Organism to return recommended scorers for.
+    organism: Organism (`dna_client.Organism` or `dna_model_pb2.Organism`) to
+      return recommended scorers for.
     cell_conditioning: Whether the scorers will be used with expression
       conditioning (`cell_conditioning=`). When True, includes
       `'SC_GENE_EXPRESSION_DENOISED'` (denoised single-cell gene expression; one
@@ -816,10 +844,11 @@ def get_recommended_scorers(
   Returns:
     List of recommended variant scorers.
   """
+  resolved_organism = _normalize_organism(organism)
   return [
       scorer
       for scorer in RECOMMENDED_VARIANT_SCORERS.values()
-      if organism in SUPPORTED_ORGANISMS[scorer.base_variant_scorer]
+      if resolved_organism in SUPPORTED_ORGANISMS[scorer.base_variant_scorer]
       and (
           cell_conditioning
           or scorer.requested_output not in CELL_CONDITIONING_ONLY_OUTPUT_TYPES

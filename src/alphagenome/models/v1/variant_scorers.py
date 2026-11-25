@@ -22,6 +22,7 @@ import math
 from typing import TypeAlias
 
 from alphagenome.models.v1 import dna_output
+from alphagenome.models.v1 import organism as organism_lib
 
 from alphagenome.protos.v1 import dna_model_pb2
 import anndata
@@ -680,14 +681,40 @@ the subset supported for a given organism.
 """
 
 
+_SUPPORTED_ORGANISMS: immutabledict.immutabledict[
+    int, dna_model_pb2.Organism
+] = immutabledict.immutabledict(
+    {int(o.to_proto()): o.to_proto() for o in organism_lib.Organism}
+)
+
+
+def _normalize_organism(
+    organism: organism_lib.Organism | dna_model_pb2.Organism.ValueType,
+) -> dna_model_pb2.Organism:
+  """Converts an `Organism` enum or proto enum to a validated proto value."""
+  if isinstance(organism, organism_lib.Organism):
+    return organism.to_proto()
+  if (
+      isinstance(organism, int)
+      and not isinstance(organism, (bool, enum.Enum))
+      and (validated := _SUPPORTED_ORGANISMS.get(organism)) is not None
+  ):
+    return validated
+  raise ValueError(
+      f'Unsupported organism: {organism!r}. Expected a dna_client.Organism '
+      'or dna_model_pb2.Organism value.'
+  )
+
+
 def get_recommended_scorers(
-    organism: dna_model_pb2.Organism,
+    organism: organism_lib.Organism | dna_model_pb2.Organism.ValueType,
 ) -> list[VariantScorerTypes]:
   """Returns the recommended variant scorers for a given organism."""
+  resolved_organism = _normalize_organism(organism)
   return [
       scorer
       for scorer in RECOMMENDED_VARIANT_SCORERS.values()
-      if organism in SUPPORTED_ORGANISMS[scorer.base_variant_scorer]
+      if resolved_organism in SUPPORTED_ORGANISMS[scorer.base_variant_scorer]
   ]
 
 
