@@ -45,11 +45,20 @@ class FastaExtractor:
   def extract(self, interval: genome.Interval) -> str:
     """Returns the FASTA sequence in some given interval as a string.
 
+    If `interval` partially extends past chromosome bounds (`start < 0` or
+    `end > chromosome_length`), overhanging positions are padded with `'N'`.
+
     Args:
-        interval: the interval to query.
+      interval: The interval to query.
 
     Returns:
-        sequence of requested interval.
+      Sequence of the requested interval (reverse-complemented if
+      `interval.negative_strand` is True).
+
+    Raises:
+      ValueError: If `interval.chromosome` is not found in the FASTA or
+        `interval` lies completely outside the chromosome (`start >=
+        chromosome_length` or `end < 0`).
     """
     if (chromosome := self._faidx.index.get(interval.chromosome)) is None:
       raise ValueError(f'Chromosome "{interval.chromosome}" not found.')

@@ -35,6 +35,19 @@ accept only `SEQUENCE_LENGTH_100KB` and `SEQUENCE_LENGTH_1MB`. Calling
 interval center using real flanking reference genome sequence rather than
 zero-padding.
 
+(out-of-bounds-intervals)=
+
+### What happens if a resized interval has a negative start or extends past the chromosome end?
+
+You can pass the interval directly to AlphaGenome. As long as the interval
+overlaps the chromosome (`end >= 0` and `start < chromosome_length`), the server
+keeps the interval centered and automatically pads out-of-bounds bases with `N`s
+(matching {meth}`~alphagenome.io.fasta.FastaExtractor.extract`). Avoid shifting
+the interval to `start = 0` for variant scoring, as that moves a telomeric
+variant to the window edge. If you need non-negative coordinates for external
+tools (such as BED files or genome browser queries), call
+{meth}`~alphagenome.data.genome.Interval.truncate`.
+
 (arbitrary-sequences)=
 
 ### Can I make predictions for arbitrary or non-human/mouse DNA sequences?

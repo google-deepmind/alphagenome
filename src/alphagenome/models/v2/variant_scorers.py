@@ -588,6 +588,10 @@ class PolyadenylationScorer:
   distal PASs, where the sets of proximal and distal PASs are the PASs upstream
   or downstream of any given 3' cleavage site respectively.
 
+  Note: `requested_output` is `OutputType.RNA_SEQ`, so `tidy_scores()` sets
+  `output_type == 'RNA_SEQ'`. Filter on the `variant_scorer` column to separate
+  `PolyadenylationScorer` rows from other RNA-seq scorers.
+
   Attributes:
     base_variant_scorer: The base variant scorer.
     name: The name of the scorer (a composite of the above attributes that
@@ -1027,6 +1031,9 @@ def tidy_scores(
       - gene_strand: Strand of the gene ('+', '-', '.'), or None if not
         applicable.
       - output_type: Type of the output from the model (e.g. RNA_SEQ, DNASE).
+        Note that `PolyadenylationScorer` scores `OutputType.RNA_SEQ` and thus
+        reports `'RNA_SEQ'`; filter on `variant_scorer` to distinguish scorers
+        sharing an `output_type`.
       - interval_scorer (when applicable): Name of the interval scorer used.
       - variant_scorer (when applicable): Name of the variant scorer used.
       - track_name: Name of the output track (e.g. UBERON:0036149 total
