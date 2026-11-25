@@ -520,6 +520,22 @@ def _convert_condition_to_proto(
   return model_condition.from_str(condition).to_proto()
 
 
+def _validate_output_type(
+    output_type: OutputType,
+) -> dna_model_pb2_v2.OutputType:
+  """Validates a single OutputType enum and returns its proto value."""
+  return dna_output.validate_output_type(output_type).to_proto()
+
+
+def _convert_requested_outputs(
+    requested_outputs: Iterable[OutputType],
+) -> list[dna_model_pb2_v2.OutputType]:
+  """Validates and converts requested OutputType enums to protos."""
+  return [
+      o.to_proto() for o in dna_output.validate_output_types(requested_outputs)
+  ]
+
+
 def validate_sequence_length(length: int):
   """Validate that the input sequence length is supported by the model."""
   if length not in SUPPORTED_SEQUENCE_LENGTHS.values():
@@ -597,9 +613,7 @@ class DnaClient(dna_model.DnaModel):
           f' invalid characters: "{invalid_characters}"'
       )
     validate_sequence_length(len(sequence))
-    requested_output_protos = [
-        o.to_proto() for o in dict.fromkeys(requested_outputs)
-    ]
+    requested_output_protos = _convert_requested_outputs(requested_outputs)
     request = dna_model_service_pb2.PredictSequenceRequest(
         sequence=sequence,
         organism=organism.to_proto(),
@@ -648,9 +662,7 @@ class DnaClient(dna_model.DnaModel):
         cell_conditioning, cell_condition_name, organism
     )
     validate_sequence_length(interval.width)
-    requested_output_protos = [
-        o.to_proto() for o in dict.fromkeys(requested_outputs)
-    ]
+    requested_output_protos = _convert_requested_outputs(requested_outputs)
     request = dna_model_service_pb2.PredictIntervalRequest(
         interval=interval.to_proto(),
         organism=organism.to_proto(),
@@ -699,9 +711,7 @@ class DnaClient(dna_model.DnaModel):
         cell_conditioning, cell_condition_name, organism
     )
     validate_sequence_length(interval.width)
-    requested_output_protos = [
-        o.to_proto() for o in dict.fromkeys(requested_outputs)
-    ]
+    requested_output_protos = _convert_requested_outputs(requested_outputs)
     request = dna_model_service_pb2.PredictVariantRequest(
         interval=interval.to_proto(),
         variant=variant.to_proto(),
@@ -1124,7 +1134,7 @@ class DnaClient(dna_model.DnaModel):
         sequence_length=sequence_length,
         organism=organism.to_proto(),
         target=dna_model_pb2_v2.InputGradientTarget(
-            output_type=requested_output.to_proto(), gene_id=gene_id
+            output_type=_validate_output_type(requested_output), gene_id=gene_id
         ),
         model_version=self._model_version,
     )

@@ -499,6 +499,15 @@ def _convert_ontologies_to_protos(
     return protos
 
 
+def _convert_requested_outputs(
+    requested_outputs: Iterable[OutputType],
+) -> list[dna_model_pb2.OutputType]:
+  """Validates and converts requested OutputType enums to protos."""
+  return [
+      o.to_proto() for o in dna_output.validate_output_types(requested_outputs)
+  ]
+
+
 def validate_sequence_length(length: int):
   """Validate that the input sequence length is supported by the model."""
   if length not in SUPPORTED_SEQUENCE_LENGTHS.values():
@@ -569,9 +578,7 @@ class DnaClient(dna_model.DnaModel):
         sequence=sequence,
         organism=organism.to_proto(),
         ontology_terms=_convert_ontologies_to_protos(ontology_terms),
-        requested_outputs=[
-            o.to_proto() for o in dict.fromkeys(requested_outputs)
-        ],
+        requested_outputs=_convert_requested_outputs(requested_outputs),
         model_version=self._model_version,
     )
     responses = dna_model_service_pb2_grpc.DnaModelServiceStub(
@@ -606,9 +613,7 @@ class DnaClient(dna_model.DnaModel):
         interval=interval.to_proto(),
         organism=organism.to_proto(),
         ontology_terms=_convert_ontologies_to_protos(ontology_terms),
-        requested_outputs=[
-            o.to_proto() for o in dict.fromkeys(requested_outputs)
-        ],
+        requested_outputs=_convert_requested_outputs(requested_outputs),
         model_version=self._model_version,
     )
     responses = dna_model_service_pb2_grpc.DnaModelServiceStub(
@@ -646,9 +651,7 @@ class DnaClient(dna_model.DnaModel):
         variant=variant.to_proto(),
         organism=organism.to_proto(),
         ontology_terms=_convert_ontologies_to_protos(ontology_terms),
-        requested_outputs=[
-            o.to_proto() for o in dict.fromkeys(requested_outputs)
-        ],
+        requested_outputs=_convert_requested_outputs(requested_outputs),
         model_version=self._model_version,
     )
     responses = dna_model_service_pb2_grpc.DnaModelServiceStub(

@@ -348,6 +348,30 @@ class OutputTest(parameterized.TestCase):
     self.assertIsNone(output.get(dna_output.OutputType.DNASE))
     self.assertIsNone(output.get(dna_output.OutputType.CONTACT_MAPS))
 
+  def test_filter_output_type_accepts_generator(self):
+    output = self.output.filter_output_type(
+        o for o in [dna_output.OutputType.ATAC, dna_output.OutputType.DNASE]
+    )
+    self.assertIsNotNone(output.get(dna_output.OutputType.ATAC))
+    self.assertIsNotNone(output.get(dna_output.OutputType.DNASE))
+    self.assertIsNone(output.get(dna_output.OutputType.CAGE))
+
+  @parameterized.named_parameters(
+      ('bare_string', 'ATAC', r'Expected an iterable of OutputType'),
+      (
+          'bare_enum',
+          dna_output.OutputType.ATAC,
+          r'Expected an iterable of OutputType',
+      ),
+      ('string_element', ['ATAC'], r'Expected OutputType, got str'),
+      ('int_element', [1], r'Expected OutputType, got int'),
+  )
+  def test_filter_output_type_rejects_invalid_inputs(
+      self, bad_types, expected_regex
+  ):
+    with self.assertRaisesRegex(TypeError, expected_regex):
+      self.output.filter_output_type(bad_types)
+
   def test_filter_ontology_terms(self):
     filtered_output = self.output.filter_ontology_terms(
         {ontology.from_curie(_EXAMPLE_ONTOLOGY_TERM)}

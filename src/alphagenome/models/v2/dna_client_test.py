@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import dataclasses
+from typing import Any
 from unittest import mock
 
 from absl.testing import absltest
@@ -3000,6 +3001,51 @@ class ClientTest(parameterized.TestCase):
           organism=dna_client.Organism.MUS_MUSCULUS,
           cell_conditioning=cell_conditioning_adata,
           cell_condition_name='test_cell',
+      )
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='bare_string',
+          requested_outputs='RNA_SEQ',
+          expected_regex=r'Expected an iterable of OutputType',
+      ),
+      dict(
+          testcase_name='single_enum',
+          requested_outputs=dna_client.OutputType.RNA_SEQ,
+          expected_regex=r'Expected an iterable of OutputType',
+      ),
+      dict(
+          testcase_name='string_element',
+          requested_outputs=['RNA_SEQ'],
+          expected_regex=r'Expected OutputType, got str',
+      ),
+      dict(
+          testcase_name='int_element',
+          requested_outputs=[123],
+          expected_regex=r'Expected OutputType, got int',
+      ),
+  )
+  def test_predict_interval_rejects_non_output_type(
+      self, requested_outputs: Any, expected_regex: str
+  ):
+    mock_channel = mock.create_autospec(grpc.Channel, instance=True)
+    model = dna_client.DnaClient(channel=mock_channel)
+    with self.assertRaisesRegex(TypeError, expected_regex):
+      model.predict_interval(
+          interval=genome.Interval('chr1', 0, 16_384),
+          requested_outputs=requested_outputs,
+          condition='CL:0000182',
+      )
+
+  def test_predict_interval_gradients_rejects_string_output_type(self):
+    mock_channel = mock.create_autospec(grpc.Channel, instance=True)
+    model = dna_client.DnaClient(channel=mock_channel)
+    invalid_output: Any = 'RNA_SEQ'
+    with self.assertRaisesRegex(TypeError, r'Expected OutputType, got str'):
+      model.predict_interval_gradients(
+          gene_id='ENSG00000134243',
+          requested_output=invalid_output,
+          condition='CL:0000182',
       )
 
 
