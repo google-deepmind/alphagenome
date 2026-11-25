@@ -268,19 +268,33 @@ class GeneExpressionData:
     return self[:, mask]
 
   def filter_to_positive_strand(self) -> 'GeneExpressionData':
-    """Filters tracks to the positive DNA strand."""
+    """Filters track columns to the positive DNA strand.
+
+    Gene rows in `gene_metadata` are unchanged; use
+    `filter_genes_by_strand('+')` to filter gene rows.
+
+    Returns:
+      A new `GeneExpressionData` with positive-strand tracks only.
+    """
     return self.filter_tracks(self.strands == genome.STRAND_POSITIVE)
 
   def filter_to_negative_strand(self) -> 'GeneExpressionData':
-    """Filters tracks to the negative DNA strand."""
+    """Filters track columns to the negative DNA strand.
+
+    Gene rows in `gene_metadata` are unchanged; use
+    `filter_genes_by_strand('-')` to filter gene rows.
+
+    Returns:
+      A new `GeneExpressionData` with negative-strand tracks only.
+    """
     return self.filter_tracks(self.strands == genome.STRAND_NEGATIVE)
 
   def filter_to_nonnegative_strand(self) -> 'GeneExpressionData':
-    """Filters tracks to the non-negative DNA strands (positive and unstranded)."""
+    """Filters track columns to non-negative strands (positive and unstranded)."""
     return self.filter_tracks(self.strands != genome.STRAND_NEGATIVE)
 
   def filter_to_nonpositive_strand(self) -> 'GeneExpressionData':
-    """Filters tracks to the non-positive DNA strands (negative and unstranded)."""
+    """Filters track columns to non-positive strands (negative and unstranded)."""
     return self.filter_tracks(self.strands != genome.STRAND_POSITIVE)
 
   def filter_to_stranded(self) -> 'GeneExpressionData':
@@ -312,6 +326,34 @@ class GeneExpressionData:
           f' {list(self.gene_metadata.columns)}'
       )
     return self[self.gene_metadata['gene_type'] == 'protein_coding']
+
+  def filter_genes_by_strand(self, strand: str) -> 'GeneExpressionData':
+    """Filters gene rows to those matching `strand` (`'+'`, `'-'`, or `'.'`).
+
+    Unlike `filter_to_positive_strand()` / `filter_to_negative_strand()` which
+    filter track columns via `track_metadata['strand']`, this filters rows via
+    `gene_metadata['strand']`.
+
+    Args:
+      strand: Gene strand to retain (`'+'`, `'-'`, or `'.'`).
+
+    Returns:
+      A new `GeneExpressionData` object containing only matching gene rows.
+
+    Raises:
+      ValueError: If `strand` is not a valid strand option or `'strand'` is
+        missing from `gene_metadata`.
+    """
+    if strand not in genome.STRAND_OPTIONS:
+      raise ValueError(
+          f'Strand must be in {genome.STRAND_OPTIONS}, got {strand!r}.'
+      )
+    if 'strand' not in self.gene_metadata.columns:
+      raise ValueError(
+          "Column 'strand' not found in gene_metadata. Available columns:"
+          f' {list(self.gene_metadata.columns)}'
+      )
+    return self[self.gene_metadata['strand'] == strand]
 
   def resize(self, width: int) -> 'GeneExpressionData':
     """Resizes the interval, removing genes falling outside the new width.
