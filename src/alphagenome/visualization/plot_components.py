@@ -136,7 +136,26 @@ def plot(
 
   Returns:
     A matplotlib figure.
+
+  Raises:
+    TypeError: If an annotation is passed in `components` or a component is
+      passed in `annotations`, or if an element has an unexpected type.
   """
+  if not isinstance(components, Sequence) or not all(
+      isinstance(c, AbstractComponent) for c in components
+  ):
+    raise TypeError(
+        '`components` must be a sequence of AbstractComponent instances'
+        ' (pass annotations like VariantAnnotation in `annotations=[...]`).'
+    )
+  if annotations is not None and (
+      not isinstance(annotations, Sequence)
+      or not all(isinstance(a, AbstractAnnotation) for a in annotations)
+  ):
+    raise TypeError(
+        '`annotations` must be a sequence of AbstractAnnotation instances'
+        ' (pass components like TranscriptAnnotation in `components=[...]`).'
+    )
 
   # If we are adding text labels for any of the annotation components,
   # we need to add an extra empty component at the top.

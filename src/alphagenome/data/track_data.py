@@ -254,7 +254,8 @@ class TrackData:
 
     if (end - start) % self.resolution != 0:
       raise ValueError(
-          f'end - start needs to be to be divisible by {self.resolution=}'
+          f'end - start ({end - start}) needs to be divisible by'
+          f' {self.resolution=}.'
       )
 
     sl = slice(self.bin_index(start), self.bin_index(end))
@@ -299,9 +300,7 @@ class TrackData:
         is not fully contained within the current interval.
     """
     if self.interval is None:
-      raise ValueError(
-          '.interval is needs to be specified for slice_by_interval.'
-      )
+      raise ValueError('.interval needs to be specified for slice_by_interval.')
     if not self.interval.contains(interval):
       raise ValueError(
           f'Interval {self.interval=} does not fully contain {interval=}.'
@@ -312,6 +311,12 @@ class TrackData:
     if match_resolution and self.resolution != 1:
       start = int(np.floor(start / self.resolution) * self.resolution)
       end = int(np.ceil(end / self.resolution) * self.resolution)
+    elif (end - start) % self.resolution != 0:
+      raise ValueError(
+          f'Interval width ({end - start}) needs to be divisible by'
+          f' {self.resolution=}. Pass match_resolution=True to align'
+          ' automatically.'
+      )
     return self.slice_by_positions(start, end)
 
   def pad(self, start_pad: int, end_pad: int) -> 'TrackData':

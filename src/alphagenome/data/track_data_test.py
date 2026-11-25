@@ -205,9 +205,9 @@ class TrackDataSlicingTest(parameterized.TestCase):
       self.assertEqual(tdata2.width, tdata2.interval.width)
       self.assertEqual(tdata2.width, 2)
       # Fails because (end - start) is not evenly divisible by resolution.
-      with self.assertRaises(ValueError):
+      with self.assertRaisesRegex(ValueError, r'match_resolution=True'):
         tdata.slice_by_interval(genome.Interval('chr1', 1, 4))
-      with self.assertRaises(ValueError):
+      with self.assertRaisesRegex(ValueError, r'match_resolution=True'):
         tdata.slice_by_interval(genome.Interval('chr1', 1, 2))
 
       # Same would work if we set match_resolution=True.

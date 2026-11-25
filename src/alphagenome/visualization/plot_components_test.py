@@ -806,6 +806,79 @@ class GeneExpressionPlotTest(parameterized.TestCase):
     fig = plot_components.plot([component], interval=self.interval)
     self.assertIsInstance(fig, matplotlib.figure.Figure)
 
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='annotation_in_components',
+          components_kind='mixed',
+          annotations_kind=None,
+          error_regex=r'`components` must be a sequence of AbstractComponent',
+      ),
+      dict(
+          testcase_name='interval_annotation_in_components',
+          components_kind='interval_list',
+          annotations_kind=None,
+          error_regex=r'`components` must be a sequence of AbstractComponent',
+      ),
+      dict(
+          testcase_name='bare_component',
+          components_kind='bare_component',
+          annotations_kind=None,
+          error_regex=r'`components` must be a sequence of AbstractComponent',
+      ),
+      dict(
+          testcase_name='bare_annotation_as_components',
+          components_kind='bare_annotation',
+          annotations_kind=None,
+          error_regex=r'`components` must be a sequence of AbstractComponent',
+      ),
+      dict(
+          testcase_name='component_in_annotations',
+          components_kind='valid',
+          annotations_kind='component_list',
+          error_regex=r'`annotations` must be a sequence of AbstractAnnotation',
+      ),
+      dict(
+          testcase_name='bare_annotation',
+          components_kind='valid',
+          annotations_kind='bare_annotation',
+          error_regex=r'`annotations` must be a sequence of AbstractAnnotation',
+      ),
+      dict(
+          testcase_name='bare_component_as_annotations',
+          components_kind='valid',
+          annotations_kind='bare_component',
+          error_regex=r'`annotations` must be a sequence of AbstractAnnotation',
+      ),
+  )
+  def test_plot_rejects_invalid_components_or_annotations(
+      self, components_kind, annotations_kind, error_regex
+  ):
+    variant = genome.Variant('chr1', 100, 'A', 'G')
+    variant_annot = plot_components.VariantAnnotation([variant])
+    interval_annot = plot_components.IntervalAnnotation([self.interval])
+    gene_comp = plot_components.GeneExpression(gdata=self.gdata)
+    components_map = {
+        'valid': [gene_comp],
+        'mixed': [gene_comp, variant_annot],
+        'interval_list': [interval_annot],
+        'bare_component': gene_comp,
+        'bare_annotation': variant_annot,
+    }
+    annotations_map = {
+        None: None,
+        'component_list': [gene_comp],
+        'bare_annotation': variant_annot,
+        'bare_component': gene_comp,
+    }
+    components = components_map[components_kind]
+    annotations = annotations_map[annotations_kind]
+    with self.assertRaisesRegex(TypeError, error_regex):
+      plot_components.plot(
+          components,  # pyrefly: ignore[bad-argument-type]
+          interval=self.interval,
+          annotations=annotations,  # pyrefly: ignore[bad-argument-type]
+      )
+
 
 if __name__ == '__main__':
   absltest.main()
