@@ -828,6 +828,7 @@ def tidy_anndata(
     match_gene_strand: bool = True,
     include_extended_metadata: bool = True,
     filter_protein_coding: bool = False,
+    stringify_objects: bool = False,
 ) -> pd.DataFrame:
   """Formats an `AnnData` score as a tidy DataFrame.
 
@@ -850,6 +851,9 @@ def tidy_anndata(
       within a given output type: track_name and track_strand.
     filter_protein_coding: If True, filters the DataFrame to retain only rows
       where `gene_type == 'protein_coding'`.
+    stringify_objects: If True, converts `scored_interval` and `variant_id`
+      columns from `genome.Interval` / `genome.Variant` objects to `str` so the
+      resulting DataFrame can be written directly to Parquet.
 
   Returns:
     A pandas DataFrame with one score per row. The DataFrame includes
@@ -916,11 +920,13 @@ def tidy_anndata(
 
   # Construct score dataframe.
   df = pd.merge(var, obs, how='cross')
-  df['scored_interval'] = adata.uns['interval']
+  interval = adata.uns['interval']
+  df['scored_interval'] = str(interval) if stringify_objects else interval
 
   # Add id and scorer information depending on the type of score.
   if 'variant_scorer' in adata.uns:
-    df['variant_id'] = adata.uns['variant']
+    variant = adata.uns['variant']
+    df['variant_id'] = str(variant) if stringify_objects else variant
     df['output_type'] = adata.uns['variant_scorer'].requested_output.name
     df['variant_scorer'] = str(adata.uns['variant_scorer'])
     id_columns = ['variant_id', 'scored_interval']
@@ -969,6 +975,7 @@ def tidy_scores(
     match_gene_strand: bool = True,
     include_extended_metadata: bool = True,
     filter_protein_coding: bool = False,
+    stringify_objects: bool = False,
 ) -> pd.DataFrame | None:
   """Formats scores into a tidy (long) pandas DataFrame.
 
@@ -1003,6 +1010,8 @@ def tidy_scores(
       additional metadata columns where available.
     filter_protein_coding: Argument passed to `tidy_anndata` to filter rows to
       only those where `gene_type == 'protein_coding'`.
+    stringify_objects: Argument passed to `tidy_anndata` to convert
+      `scored_interval` and `variant_id` columns to `str` for Parquet export.
 
   Returns:
     One row per score, with the columns below.
@@ -1058,6 +1067,7 @@ def tidy_scores(
             match_gene_strand=match_gene_strand,
             include_extended_metadata=include_extended_metadata,
             filter_protein_coding=filter_protein_coding,
+            stringify_objects=stringify_objects,
         )
         for adata in itertools.chain.from_iterable(
             scores  # pyrefly: ignore[bad-argument-type]

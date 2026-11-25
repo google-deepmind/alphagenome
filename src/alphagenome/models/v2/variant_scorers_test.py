@@ -1075,6 +1075,36 @@ class TestTidyScores(absltest.TestCase):
         list(df_coding_list['gene_type']), ['protein_coding', 'protein_coding']
     )
 
+  def test_tidy_scores_stringify_objects(self):
+    df_var = variant_scorers.tidy_scores(
+        [self.adata_gene_centric], stringify_objects=True
+    )
+    self.assertIsNotNone(df_var)
+    assert df_var is not None
+    self.assertTrue(all(isinstance(v, str) for v in df_var['variant_id']))
+    self.assertTrue(
+        all(isinstance(iv, str) for iv in df_var['scored_interval'])
+    )
+    self.assertEqual(
+        df_var['variant_id'].iloc[0],
+        str(self.adata_gene_centric.uns['variant']),
+    )
+    self.assertEqual(
+        df_var['scored_interval'].iloc[0],
+        str(self.adata_gene_centric.uns['interval']),
+    )
+
+    df_iv = variant_scorers.tidy_scores(
+        [self.adata_interval_centric], stringify_objects=True
+    )
+    self.assertIsNotNone(df_iv)
+    assert df_iv is not None
+    self.assertTrue(all(isinstance(iv, str) for iv in df_iv['scored_interval']))
+    self.assertEqual(
+        df_iv['scored_interval'].iloc[0],
+        str(self.adata_interval_centric.uns['interval']),
+    )
+
 
 if __name__ == '__main__':
   absltest.main()
