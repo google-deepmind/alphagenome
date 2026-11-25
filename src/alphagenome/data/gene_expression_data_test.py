@@ -322,6 +322,12 @@ class GeneExpressionDataTest(parameterized.TestCase):
     )
     self.assertEqual(filtered, expected)
 
+    filtered_series = data.filter_tracks(data.track_metadata['strand'] == '+')
+    self.assertEqual(filtered_series, expected)
+
+    with self.assertRaisesRegex(ValueError, 'Boolean mask Series expected'):
+      data.filter_tracks(pd.Series([0, 1, 2, 3]))
+
   @parameterized.named_parameters(
       ('positive', 'filter_to_positive_strand', ['+', '+'], [0, 2]),
       ('negative', 'filter_to_negative_strand', ['-'], [1]),

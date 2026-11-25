@@ -511,6 +511,19 @@ class TrackDataTrackSubsetTest(parameterized.TestCase):
     self.assertEqual(tdata2.metadata['other'].iloc[0], 'foo')
     self.assertEqual(tdata2.values.shape, tuple([2] * num_positional + [1]))
 
+    tdata_series = tdata.filter_tracks(tdata.metadata['strand'] == '-')
+    np.testing.assert_array_equal(tdata_series.values, tdata2.values)
+    pd.testing.assert_frame_equal(tdata_series.metadata, tdata2.metadata)
+
+  def test_filter_tracks_non_boolean_series_raises(self):
+    values = np.arange(6, dtype=np.float32).reshape((2, 3))
+    metadata = pd.DataFrame(
+        {'name': ['a', 'b', 'c'], 'strand': ['+', '-', '.']}
+    )
+    tdata = track_data.TrackData(values, metadata, resolution=1)
+    with self.assertRaisesRegex(ValueError, 'Boolean mask Series expected'):
+      tdata.filter_tracks(pd.Series([0, 1, 2]))
+
   @parameterized.parameters([
       dict(num_positional=0, strand='+'),
       dict(num_positional=1, strand='+'),

@@ -103,19 +103,31 @@ class JunctionData:
       return None
 
   # Track order / subset wrangling:
-  def filter_tracks(self, mask: np.ndarray | list[bool]) -> 'JunctionData':
+  def filter_tracks(
+      self, mask: np.ndarray | list[bool] | pd.Series
+  ) -> 'JunctionData':
     """Filters tracks by a boolean mask.
 
     Args:
-      mask: A boolean mask to select tracks.
+      mask: A boolean mask (`np.ndarray`, `list[bool]`, or boolean `pd.Series`)
+        to select tracks.
 
     Returns:
       A new `JunctionData` object with the filtered tracks.
+
+    Raises:
+      ValueError: If `mask` is a `pd.Series` without a boolean dtype.
     """
+    if isinstance(mask, pd.Series):
+      if not pd.api.types.is_bool_dtype(mask):
+        raise ValueError(
+            f'Boolean mask Series expected, got dtype={mask.dtype}.'
+        )
+      mask = mask.to_numpy(dtype=bool)
     return JunctionData(
         junctions=self.junctions,
         values=self.values[:, mask],
-        metadata=self.metadata.loc[mask],
+        metadata=self.metadata.iloc[mask],
         interval=self.interval,
         uns=self.uns,
     )

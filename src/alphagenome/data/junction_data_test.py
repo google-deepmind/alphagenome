@@ -106,6 +106,31 @@ class JunctionDataTest(parameterized.TestCase):
     )
     self.assertEqual(filtered, expected)
 
+  def test_filter_tracks_series_and_non_boolean_raises(self):
+    metadata = pd.DataFrame(
+        {'name': ['foo', 'bar'], 'data_source': ['encode', 'gtex']},
+        index=[10, 20],
+    )
+    junctions = np.array([
+        genome.Interval('chr1', 10, 11, '+'),
+        genome.Interval('chr1', 10, 11, '-'),
+    ])
+    values = np.arange(4, dtype=np.float32).reshape((2, 2))
+    jdata = junction_data.JunctionData(junctions, values, metadata)
+
+    filtered = jdata.filter_tracks(jdata.metadata['data_source'] == 'gtex')
+    expected = junction_data.JunctionData(
+        junctions=junctions,
+        values=np.array([[1], [3]], dtype=np.float32),
+        metadata=pd.DataFrame(
+            {'name': ['bar'], 'data_source': ['gtex']}, index=[20]
+        ),
+    )
+    self.assertEqual(filtered, expected)
+
+    with self.assertRaisesRegex(ValueError, 'Boolean mask Series expected'):
+      jdata.filter_tracks(pd.Series([0, 1]))
+
   def test_filter_to_strand(self):
     metadata = pd.DataFrame({
         'name': ['foo', 'bar'],

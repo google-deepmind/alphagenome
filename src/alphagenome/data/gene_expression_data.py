@@ -245,16 +245,26 @@ class GeneExpressionData:
     return self[:, idx]
 
   def filter_tracks(
-      self, mask: np.ndarray | list[bool]
+      self, mask: np.ndarray | list[bool] | pd.Series
   ) -> 'GeneExpressionData':
     """Filters tracks by a boolean mask.
 
     Args:
-      mask: A boolean mask to select tracks.
+      mask: A boolean mask (`np.ndarray`, `list[bool]`, or boolean `pd.Series`)
+        to select tracks.
 
     Returns:
       A new `GeneExpressionData` object with the filtered tracks.
+
+    Raises:
+      ValueError: If `mask` is a `pd.Series` without a boolean dtype.
     """
+    if isinstance(mask, pd.Series):
+      if not pd.api.types.is_bool_dtype(mask):
+        raise ValueError(
+            f'Boolean mask Series expected, got dtype={mask.dtype}.'
+        )
+      mask = mask.to_numpy(dtype=bool)
     return self[:, mask]
 
   def filter_to_positive_strand(self) -> 'GeneExpressionData':
