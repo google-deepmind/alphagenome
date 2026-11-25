@@ -446,7 +446,7 @@ class Interval:
     if width < 0:
       raise ValueError(f'Width needs to be > 0. Found: {width}.')
 
-    if width is None or self.width == width:
+    if self.width == width:
       return
 
     center = self.center()
@@ -456,7 +456,6 @@ class Interval:
     else:
       self.start = center - (width + 1) // 2
       self.end = center + width // 2
-    assert self.width == width
 
   def overlaps(self, interval: Self) -> bool:
     """Checks if this interval overlaps with another interval."""
