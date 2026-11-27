@@ -159,7 +159,8 @@ walkthrough.
 
 No. AlphaGenome 2 scores report `raw_score` only; quantile scores calibrated
 against common variants are available in AlphaGenome 1. See
-{ref}`Migrating from AlphaGenome 1 <quantile-scores-ag1>`.
+{ref}`Migrating from AlphaGenome 1 <quantile-scores-ag1>` and
+{ref}`Interpreting raw scores <interpreting-raw-scores>`.
 
 ## Usage, licensing, and support
 

@@ -220,7 +220,8 @@ the aggregated REF and ALT signals within the mask:
     - {math}`\max(\text{mean}(\text{ALT}), \text{mean}(\text{REF}))`
 *   - `SC_GENE_EXPRESSION_ACTIVE`
     - Gene row (`GeneExpressionData`)
-    - {math}`\max(\text{sum}(\text{ALT}), \text{sum}(\text{REF}))`
+    - {math}`\max(\log(\text{ALT} + 0.001), \log(\text{REF} + 0.001))` on
+      gene-level CPM
 *   - `ATAC_ACTIVE`, `DNASE_ACTIVE`, `CAGE_ACTIVE`, `CHIP_TF_ACTIVE`
     - 501 bp centered on variant
     - {math}`\max(\text{sum}(\text{ALT}), \text{sum}(\text{REF}))`
@@ -234,6 +235,67 @@ the aggregated REF and ALT signals within the mask:
 ````
 
 `````
+
+(interpreting-raw-scores)=
+
+## Interpreting raw scores
+
+AlphaGenome 2 reports uncalibrated `raw_score` values on each scorer's native
+scale. The table below summarizes operating guidelines (in absolute value,
+`|raw_score|`) for prioritizing single-cell variant effects; treat these as
+heuristics rather than formal significance thresholds, and inspect
+`imputation_mode` and the underlying REF/ALT tracks alongside scalar scores.
+These cutoffs are low recall, so a score below threshold is weak evidence of no
+effect on its own without additional information.
+
+```{list-table}
+:header-rows: 1
+
+*   - Scorer
+    - Scale
+    - Below threshold
+    - Tentative
+    - Strong
+    - Baseline filter
+*   - `SC_GENE_EXPRESSION`, `SC_GENE_EXPRESSION_DENOISED`
+    - Natural-log fold change ({math}`\ln`)
+    - `< 0.05` (avoid for most applications)
+    - `> 0.05`
+    - `> 0.10`
+    - `SC_GENE_EXPRESSION_ACTIVE > 1.25` (CPM > 3.5;
+      {math}`\log(\text{CPM} + 1) > 1.5`)
+*   - `SC_ATAC`
+    - {math}`\log_2` fold change (1201 bp)
+    - `< 0.25`
+    - `> 0.25`
+    - `> 0.50`
+    - None
+```
+
+In the AlphaGenome 2 paper {cite:p}`alphagenome2`, the `|raw_score| > 0.10` and
+baseline expression cutoff ({math}`\log(\text{CPM} + 1) > 1.5`, corresponding to
+`SC_GENE_EXPRESSION_ACTIVE > 1.25` on the API's {math}`\log(\text{CPM} + 0.001)`
+scale) was calibrated on TenK10K fine-mapped single-cell eQTLs (`PIP > 0.9`)
+across 26 peripheral blood immune conditions. The `|raw_score| > 0.05` cutoff
+was used as a relaxed corroboration threshold across related conditions, and the
+`SC_ATAC` cutoffs are empirical rules of thumb.
+
+<!-- mdformat off(Retain MyST admonition syntax.) -->
+
+:::{admonition} Caution on low-expression genes
+:class: warning
+
+Because `SC_GENE_EXPRESSION` and `SC_GENE_EXPRESSION_DENOISED` use a small
+pseudocount ({math}`\log(\text{CPM} + 0.001)`), small absolute changes in
+low-expression genes can produce large log-fold changes. Avoid interpreting
+log-fold change scores when `SC_GENE_EXPRESSION_ACTIVE <= 1.25` (predicted
+expression below ~3.5 CPM; for `SC_GENE_EXPRESSION_DENOISED`, check baseline
+activity with
+`GeneMaskActiveScorer(requested_output=OutputType.SC_GENE_EXPRESSION_DENOISED)`
+or `predict_variant()`).
+:::
+
+<!-- mdformat on -->
 
 ## Next steps
 
