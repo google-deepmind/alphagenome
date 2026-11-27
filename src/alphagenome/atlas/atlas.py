@@ -26,6 +26,7 @@ from alphagenome.data import genome
 from alphagenome.data import ontology
 from alphagenome.models.v1 import track_data_utils
 from alphagenome.models.v1 import variant_scorers
+from alphagenome.models.v1 import variant_scoring_utils
 
 from alphagenome.protos import atlas_service_pb2
 from alphagenome.protos import atlas_service_pb2_grpc
@@ -65,25 +66,14 @@ DEFAULT_MAX_WORKERS = 10
 
 def _get_gene_metadata(
     scorer_metadata: Sequence[atlas_service_pb2.Metadata],
-) -> Sequence[dict[str, str | int]] | None:
+) -> pd.DataFrame | None:
   """Extracts gene metadata from DenseVariantScore metadata."""
   for metadata in scorer_metadata:
     if metadata.HasField('gene_scorers'):
-      result = []
-      for gene_metadata in metadata.gene_scorers.metadata:
-        row = {}
-        if gene_metadata.gene_id:
-          row['gene_id'] = gene_metadata.gene_id
-        if gene_metadata.HasField('name'):
-          row['gene_name'] = gene_metadata.name
-        if gene_metadata.HasField('strand'):
-          row['strand'] = str(genome.Strand.from_proto(gene_metadata.strand))
-        if gene_metadata.HasField('junction_start'):
-          row['junction_Start'] = gene_metadata.junction_start
-        if gene_metadata.HasField('junction_end'):
-          row['junction_End'] = gene_metadata.junction_end
-        result.append(row)
-      return result
+      return pd.DataFrame([
+          variant_scoring_utils.convert_gene_metadata_proto(gene_metadata)
+          for gene_metadata in metadata.gene_scorers.metadata
+      ])
   return None
 
 
@@ -193,18 +183,15 @@ def convert_variant_scores_to_anndata(
             calibrated_scores
         )
 
-      gene_metadata: Sequence[dict[str, Any]] | None = _get_gene_metadata(
-          score.metadata
-      )
+      gene_metadata: pd.DataFrame | None = _get_gene_metadata(score.metadata)
       obs_by_scorer.setdefault(scorer_name, [])
       if gene_metadata is not None:
-        for gene_row in gene_metadata:
-          gene_row['variant'] = variant
-          if interval is not None:
-            gene_row['interval'] = interval
-        obs_by_scorer[scorer_name].extend(gene_metadata)
+        gene_metadata['variant'] = variant
+        if interval is not None:
+          gene_metadata['interval'] = interval
+        obs_by_scorer[scorer_name].append(gene_metadata)
       elif x.shape[0] == 1:
-        score_obs: dict[str, Any] = {'variant': variant}
+        score_obs = pd.DataFrame([{'variant': variant}])
         if interval is not None:
           score_obs['interval'] = interval
         obs_by_scorer[scorer_name].append(score_obs)
@@ -229,10 +216,8 @@ def convert_variant_scores_to_anndata(
   for scorer_name, scorer_scores in scores_by_scorer.items():
     obs = None
     if scorer_obs := obs_by_scorer[scorer_name]:
-      obs = pd.DataFrame(
-          scorer_obs,
-          index=[str(i) for i in range(len(scorer_obs))],
-      )
+      obs = pd.concat(scorer_obs, ignore_index=True)
+      obs.index = obs.index.map(str)
     scores = np.concatenate(scorer_scores)
     layers = None
     if (

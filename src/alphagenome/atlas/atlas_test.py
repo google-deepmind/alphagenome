@@ -224,8 +224,8 @@ class AtlasTest(parameterized.TestCase):
                   obs=pd.DataFrame(
                       {
                           'gene_id': ['gene_id_1'],
-                          'gene_name': ['gene_1'],
                           'strand': ['+'],
+                          'gene_name': ['gene_1'],
                           'junction_Start': [100],
                           'junction_End': [200],
                           'variant': [genome.Variant.from_str('chr1:100:A>T')],
@@ -495,8 +495,8 @@ class AtlasTest(parameterized.TestCase):
         obs=pd.DataFrame(
             {
                 'gene_id': 'gene_id_1',
-                'gene_name': 'gene_1',
                 'strand': '+',
+                'gene_name': 'gene_1',
                 'variant': [
                     genome.Variant.from_str('chr1:100:A>T'),
                     genome.Variant.from_str('chr1:101:A>T'),
@@ -598,8 +598,8 @@ class AtlasTest(parameterized.TestCase):
         obs=pd.DataFrame(
             {
                 'gene_id': 'gene_id_1',
-                'gene_name': 'gene_1',
                 'strand': '+',
+                'gene_name': 'gene_1',
                 'variant': genome.Variant.from_str('chr1:100:A>T'),
             },
             index=['0'],
@@ -722,8 +722,8 @@ class AtlasTest(parameterized.TestCase):
         obs=pd.DataFrame(
             {
                 'gene_id': 'gene_id_1',
-                'gene_name': 'gene_1',
                 'strand': '+',
+                'gene_name': 'gene_1',
                 'variant': genome.Variant.from_str('chr1:100:A>T'),
             },
             index=['0'],
