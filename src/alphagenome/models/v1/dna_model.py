@@ -43,14 +43,14 @@ class ModelVersion(enum.Enum):
 
   Attributes:
     ALL_FOLDS: Distilled model trained across the full genome (default).
-    FOLD_0: Cross-validation model holding out `fold0` (valid) and `fold1`
-      (test).
-    FOLD_1: Cross-validation model holding out `fold3` (valid) and `fold4`
-      (test).
-    FOLD_2: Cross-validation model holding out `fold2` (valid) and `fold5`
-      (test).
-    FOLD_3: Cross-validation model holding out `fold6` (valid) and `fold7`
-      (test).
+    FOLD_0: Cross-validation teacher model holding out `fold0` (valid) and
+      `fold1` (test).
+    FOLD_1: Cross-validation teacher model holding out `fold3` (valid) and
+      `fold4` (test).
+    FOLD_2: Cross-validation teacher model holding out `fold2` (valid) and
+      `fold5` (test).
+    FOLD_3: Cross-validation teacher model holding out `fold6` (valid) and
+      `fold7` (test).
   """
 
   ALL_FOLDS = enum.auto()  # Default model version if None explicitly set.

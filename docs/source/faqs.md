@@ -113,6 +113,27 @@ cell types at once without choosing a condition, or predict PRO-cap. See
 [Getting started](getting_started) and
 [Migrating from AlphaGenome 1](user_guides/ag1_vs_ag2).
 
+(model-versions)=
+
+### Which model_version checkpoint should I use (ALL_FOLDS vs. FOLD_*)?
+
+By default, use the `ALL_FOLDS` checkpoint, which is trained across the entire
+genome. Use a held-out fold checkpoint when benchmarking sequence predictions on
+held-out genomic intervals.
+
+The available checkpoints differ between AlphaGenome 1 and AlphaGenome 2:
+
+-   AlphaGenome 2 ({class}`~alphagenome.models.v2.dna_client.ModelVersion`):
+    both `ALL_FOLDS` and `FOLD_1` (holding out `fold3` for validation and
+    `fold4` for testing) are distilled student models. To prevent data leakage
+    during expression conditioning, the `FOLD_1` cell encoder masks out genes
+    not fully contained in `FOLD_1` training intervals (both during training and
+    at inference) {cite:p}`alphagenome2`.
+-   AlphaGenome 1 ({class}`~alphagenome.models.v1.dna_client.ModelVersion`):
+    `ALL_FOLDS` is a distilled model trained across the full genome, whereas the
+    cross-validation checkpoints (`FOLD_0`, `FOLD_1`, `FOLD_2`, and `FOLD_3`)
+    are teacher (pre-distillation) models {cite:p}`alphagenome`.
+
 (strands-and-saving)=
 
 ### How are DNA strands labeled?

@@ -88,9 +88,10 @@ class ModelVersion(enum.Enum):
   :func:`alphagenome.data.fold_intervals.get_fold_names`).
 
   Attributes:
-    ALL_FOLDS: Model trained on all folds (default).
-    FOLD_1: Cross-validation model holding out `fold3` (valid) and `fold4`
-      (test).
+    ALL_FOLDS: Distilled model trained across all folds (default).
+    FOLD_1: Distilled cross-validation model holding out `fold3` (valid) and
+      `fold4` (test). Its cell encoder masks out genes outside `FOLD_1` training
+      intervals to prevent data leakage.
   """
 
   ALL_FOLDS = enum.auto()  # Default model version if None explicitly set.
