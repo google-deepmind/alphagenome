@@ -56,7 +56,12 @@ figure-wide layout.
 Each component class wraps a model output container (or custom data placed in
 `TrackData`, `GeneExpressionData`, or `JunctionData`) and controls panel-level
 aesthetics such as colors, y-axis scaling (`shared_y_scale`, `global_ylims`),
-and y-axis label templates (`ylabel_template`).
+and y-axis label templates (`ylabel_template`). Panel height uses `track_height`
+on multi-track components (`Tracks`, `OverlaidTracks`, `GeneExpression`,
+`OverlaidGeneExpression`, `ContactMaps`, `ContactMapsDiff`), `fig_height` on
+`Sashimi` (per track/strand panel) and single-panel components
+(`TranscriptAnnotation`, `SeqLogo`, `EnhancerArcs`, `FeatureContribution`,
+`ScoreBar`), and `fig_height_scale` on `plot()`.
 
 ```{list-table}
 :header-rows: 1
