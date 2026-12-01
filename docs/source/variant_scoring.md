@@ -23,13 +23,24 @@ across the requested genomic interval and output type (such as `RNA_SEQ`,
 :name: variant-scoring-1
 ```
 
-:::{admonition} Indel coordinate alignment
+:::{admonition} Indel stitching and coordinate alignment
 :class: note
 
-For insertions and deletions (indels), the ALT profile is aligned to REF
-genomic coordinates before comparison. Inserted bases are summarized by taking
-the maximum predicted signal across the inserted segment, while deleted bases
-are assigned zero signal in ALT so both profiles share identical positions.
+For insertions and deletions (indels), both AlphaGenome 1 and AlphaGenome 2 use
+server-side **indel stitching**
+([Korsakova et al., *bioRxiv* 2025](https://doi.org/10.1101/2025.04.07.647656))
+to keep downstream bases in the same bin phase as the reference allele. During
+scoring, coordinate-anchored scorers (`GeneMaskLFCScorer`,
+`GeneMaskActiveScorer`, `GeneMaskSplicingScorer`, `MethylationScorer`,
+`PolyadenylationScorer`, and `SpliceJunctionScorer`) align the ALT profile to
+REF genomic coordinates (taking the maximum across inserted bases and
+zero-filling deleted positions), while `CenterMaskScorer` aggregates raw REF and
+ALT over the same variant-centered window. Because indel effect scores follow a
+different distribution than SNV scores (typically broader and dependent on indel
+length), evaluate indels with separate thresholds or length-matched controls
+rather than applying SNV-calibrated cutoffs. See
+[Working with indels](colabs/v2/working_with_indels) for details on aligning raw
+tracks from `predict_variant()`.
 :::
 ````
 

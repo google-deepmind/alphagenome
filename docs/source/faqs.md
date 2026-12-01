@@ -156,13 +156,31 @@ save `TrackData.values` NumPy arrays with `np.savez_compressed(...)`.
 
 ### Are insertions and deletions (indels) supported, and must reference_bases match the genome?
 
-Yes. For scoring, the ALT prediction is aligned to REF coordinates following
-SpliceAI {cite:p}`spliceai` (see [How variant scoring works](variant_scoring)).
-`Variant` does not normalize indels; use
-{func}`~alphagenome.data.genome.normalize_variant` to left-align them. In
-{func}`~alphagenome.models.v2.dna_client.DnaClient.predict_variant`,
-`reference_bases` and `alternate_bases` substitute directly into the reference
-sequence without requiring `reference_bases` to match the hg38/mm10 allele.
+Yes. Both AlphaGenome 1 and AlphaGenome 2 support indels using server-side
+**indel stitching** based on
+[Korsakova et al., *bioRxiv* 2025](https://doi.org/10.1101/2025.04.07.647656) to
+remove bin-phase artifacts. When calling
+{func}`~alphagenome.models.v2.dna_client.DnaClient.score_variant`, indel
+alignment is handled automatically: coordinate-anchored scorers (gene
+expression, polyadenylation, methylation, and splicing) align ALT to REF
+coordinates following SpliceAI {cite:p}`spliceai`, while `CenterMaskScorer`
+compares unaligned variant-centered windows (see
+[How variant scoring works](variant_scoring)). Note that indel effect scores
+follow a different distribution than SNV scores (typically broader and
+length-dependent), so treat indels with separate thresholds or compare them
+against length-matched controls rather than applying SNV-calibrated cutoffs.
+
+When calling {func}`~alphagenome.models.v2.dna_client.DnaClient.predict_variant`
+to inspect raw tracks directly, each allele stays in its own coordinate frame
+(shifted downstream by `len(alt) - len(ref)` bp); use
+{meth}`~alphagenome.data.track_data.TrackData.align_alternate` to align 1-bp ALT
+tracks to REF coordinates, and subtract splice junctions directly with
+`alt.splice_junctions - ref.splice_junctions` (see
+[Working with indels](colabs/v2/working_with_indels)). `Variant` does not
+normalize indels; use {func}`~alphagenome.data.genome.normalize_variant` to
+left-align them. In `predict_variant`, `reference_bases` and `alternate_bases`
+substitute directly into the reference sequence without requiring
+`reference_bases` to match the hg38/mm10 allele.
 
 (scoring-splicing-variants)=
 
