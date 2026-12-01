@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import dataclasses
 from absl.testing import absltest
 from absl.testing import parameterized
 from alphagenome.data import genome
@@ -452,6 +453,45 @@ class OutputTest(parameterized.TestCase):
     output_sum = self.output3 + self.output1
     self.assertIsNone(output_sum.rna_seq)
     self.assertIsNotNone(output_sum.atac)
+
+  def test_output_sub_and_add_splice_junctions(self):
+    meta = pd.DataFrame({'name': ['junc_0']})
+    iv = genome.Interval('chr1', 0, 100)
+    j1, j2 = genome.Interval('chr1', 10, 20, '+'), genome.Interval(
+        'chr1', 30, 40, '+'
+    )
+    out_ref = dataclasses.replace(
+        self.output1,
+        splice_junctions=junction_data.JunctionData(
+            np.array([j1], dtype=object),
+            np.array([[1.0]], dtype=np.float32),
+            meta,
+            iv,
+        ),
+    )
+    out_alt = dataclasses.replace(
+        self.output2,
+        splice_junctions=junction_data.JunctionData(
+            np.array([j1, j2], dtype=object),
+            np.array([[4.0], [2.0]], dtype=np.float32),
+            meta,
+            iv,
+        ),
+    )
+
+    diff = out_alt - out_ref
+    total = out_alt + out_ref
+    assert diff.splice_junctions is not None
+    assert total.splice_junctions is not None
+    np.testing.assert_allclose(
+        diff.splice_junctions.values, np.array([[3.0], [2.0]], dtype=np.float32)
+    )
+    np.testing.assert_allclose(
+        total.splice_junctions.values,
+        np.array([[5.0], [2.0]], dtype=np.float32),
+    )
+    self.assertIsNone((out_alt - self.output3).splice_junctions)
+    self.assertIsNone((self.output3 + out_alt).splice_junctions)
 
   def test_output_metadata_from_outputs(self):
     output = _get_output()

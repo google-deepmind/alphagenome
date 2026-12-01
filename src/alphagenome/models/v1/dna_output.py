@@ -304,7 +304,14 @@ class Output:
         return None
       return track_data1 + track_data2
 
-    return self.map_track_data(add_track_data)
+    if self.splice_junctions is not None and other.splice_junctions is not None:
+      splice_junctions = self.splice_junctions + other.splice_junctions
+    else:
+      splice_junctions = None
+    return dataclasses.replace(
+        self.map_track_data(add_track_data),
+        splice_junctions=splice_junctions,
+    )
 
   def __sub__(self, other: 'Output') -> 'Output':
     """Subtracts the values of two `Output` objects element-wise.
@@ -323,7 +330,14 @@ class Output:
         return None
       return track_data1 - track_data2
 
-    return self.map_track_data(sub_track_data)
+    if self.splice_junctions is not None and other.splice_junctions is not None:
+      splice_junctions = self.splice_junctions - other.splice_junctions
+    else:
+      splice_junctions = None
+    return dataclasses.replace(
+        self.map_track_data(sub_track_data),
+        splice_junctions=splice_junctions,
+    )
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)

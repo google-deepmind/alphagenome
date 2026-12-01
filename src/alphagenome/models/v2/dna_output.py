@@ -357,7 +357,14 @@ class Output:
         return None
       return output_data1 + output_data2
 
-    return self.map_over_outputs(add_output_data)
+    if self.splice_junctions is not None and other.splice_junctions is not None:
+      splice_junctions = self.splice_junctions + other.splice_junctions
+    else:
+      splice_junctions = None
+    return dataclasses.replace(
+        self.map_over_outputs(add_output_data),
+        splice_junctions=splice_junctions,
+    )
 
   def __sub__(self, other: 'Output') -> 'Output':
     """Subtracts the values of two `Output` objects element-wise.
@@ -376,7 +383,14 @@ class Output:
         return None
       return output_data1 - output_data2
 
-    return self.map_over_outputs(sub_output_data)
+    if self.splice_junctions is not None and other.splice_junctions is not None:
+      splice_junctions = self.splice_junctions - other.splice_junctions
+    else:
+      splice_junctions = None
+    return dataclasses.replace(
+        self.map_over_outputs(sub_output_data),
+        splice_junctions=splice_junctions,
+    )
 
   def with_name_suffix(self, suffix: str) -> 'Output':
     """Returns a new `Output` object with suffixed track names on all tracks."""
