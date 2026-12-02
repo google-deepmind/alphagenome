@@ -6,6 +6,43 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0]
+
+### Added
+
+-   `TrackData.align_alternate()` to align 1-bp alternate-allele predictions
+    back to reference coordinates for indels.
+-   `+` and `-` operators on `JunctionData`, and `splice_junctions` support in
+    v1 and v2 `Output` addition and subtraction.
+-   `GeneExpressionData.filter_genes_by_strand()` helper method.
+-   `model_condition.from_str()` for constructing `ModelCondition` objects from
+    condition strings.
+-   `stringify_objects` option on v1 and v2 `tidy_anndata()` and `tidy_scores()`
+    for Parquet export.
+-   Boolean `pandas.Series` mask support in `filter_tracks()` on `TrackData`,
+    `JunctionData`, and `GeneExpressionData`.
+-   AlphaGenome 2 tutorial notebook for working with indels.
+
+### Changed
+
+-   Added stricter client-side input validation and clearer error messages for
+    `OutputType` enums, `gene_counts_condition.from_anndata()` UMI counts,
+    `SC_GENE_EXPRESSION_DENOISED` conditioning, `plot_components.plot()`,
+    `from_curies()`, and `TrackData` slicing.
+-   Raised minimum required versions of `grpcio` (to `1.75.1`) and `protobuf`
+    (to `6.31.1`) to support Python 3.14.
+-   Added the AlphaGenome 2 bioRxiv preprint citation to the README and
+    documentation.
+-   Updated documentation and FAQs with single-cell variant score interpretation
+    guidelines, indel handling, `ModelVersion` checkpoints, `plot_components`
+    height options, and out-of-bounds interval padding.
+
+### Fixed
+
+-   `get_recommended_scorers()` (v1 and v2) silently returning an empty list
+    when passed `dna_client.Organism` enum values.
+-   Removed erroneous `None` check in `Interval.resize()`.
+
 ## [2.0.0]
 
 ### Added
