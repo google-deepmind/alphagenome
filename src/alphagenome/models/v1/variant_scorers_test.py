@@ -12,12 +12,14 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+from typing import Any
+
 from absl.testing import absltest
 from absl.testing import parameterized
+from alphagenome.models.v1 import dna_client
 from alphagenome.models.v1 import dna_output
 from alphagenome.models.v1 import interval_scorers
 from alphagenome.models.v1 import variant_scorers
-
 from alphagenome.protos.v1 import dna_model_pb2
 import anndata
 import numpy as np
@@ -910,6 +912,83 @@ class TestTidyScores(absltest.TestCase):
     anndata_list = [anndata.AnnData(X=np.ones((0, 3)))]
     df_empty_list = variant_scorers.tidy_scores(anndata_list)
     self.assertIsNone(df_empty_list)
+
+  def test_tidy_scores_stringify_objects(self):
+    df_var = variant_scorers.tidy_scores(
+        [self.adata_gene_centric], stringify_objects=True
+    )
+    self.assertIsNotNone(df_var)
+    assert df_var is not None
+    self.assertTrue(all(isinstance(v, str) for v in df_var['variant_id']))
+    self.assertTrue(
+        all(isinstance(iv, str) for iv in df_var['scored_interval'])
+    )
+    self.assertEqual(
+        df_var['variant_id'].iloc[0],
+        str(self.adata_gene_centric.uns['variant']),
+    )
+    self.assertEqual(
+        df_var['scored_interval'].iloc[0],
+        str(self.adata_gene_centric.uns['interval']),
+    )
+
+    df_iv = variant_scorers.tidy_scores(
+        [self.adata_interval_centric], stringify_objects=True
+    )
+    self.assertIsNotNone(df_iv)
+    assert df_iv is not None
+    self.assertTrue(all(isinstance(iv, str) for iv in df_iv['scored_interval']))
+    self.assertEqual(
+        df_iv['scored_interval'].iloc[0],
+        str(self.adata_interval_centric.uns['interval']),
+    )
+
+  def test_get_recommended_scorers_accepts_client_enum_and_proto(self):
+    human_enum = variant_scorers.get_recommended_scorers(
+        dna_client.Organism.HOMO_SAPIENS
+    )
+    human_proto = variant_scorers.get_recommended_scorers(
+        dna_model_pb2.ORGANISM_HOMO_SAPIENS
+    )
+    self.assertNotEmpty(human_enum)
+    self.assertEqual(human_enum, human_proto)
+    self.assertTrue(
+        any(
+            isinstance(s, variant_scorers.PolyadenylationScorer)
+            for s in human_enum
+        )
+    )
+
+    mouse_enum = variant_scorers.get_recommended_scorers(
+        dna_client.Organism.MUS_MUSCULUS
+    )
+    mouse_proto = variant_scorers.get_recommended_scorers(
+        dna_model_pb2.ORGANISM_MUS_MUSCULUS
+    )
+    self.assertNotEmpty(mouse_enum)
+    self.assertEqual(mouse_enum, mouse_proto)
+    self.assertFalse(
+        any(
+            isinstance(s, variant_scorers.PolyadenylationScorer)
+            for s in mouse_enum
+        )
+    )
+
+  def test_get_recommended_scorers_rejects_invalid_organism(self):
+    for bad in (
+        'HOMO_SAPIENS',
+        True,
+        ['HOMO_SAPIENS'],
+        dna_output.OutputType.ATAC,
+        variant_scorers.AggregationType.DIFF_MEAN,
+    ):
+      invalid_organism: Any = bad
+      with self.assertRaisesRegex(ValueError, 'Unsupported organism'):
+        variant_scorers.get_recommended_scorers(invalid_organism)
+    with self.assertRaisesRegex(ValueError, 'Unsupported organism'):
+      variant_scorers.get_recommended_scorers(
+          dna_model_pb2.ORGANISM_UNSPECIFIED
+      )
 
 
 if __name__ == '__main__':

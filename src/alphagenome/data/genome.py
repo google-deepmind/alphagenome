@@ -105,7 +105,9 @@ class Interval:
 
   Attributes:
     chromosome: The chromosome name (e.g., 'chr1', '1').
-    start: The 0-based start position.
+    start: The 0-based start position. May be negative (for example, after
+      resizing near a chromosome start); AlphaGenome model endpoints and
+      `FastaExtractor.extract()` pad out-of-bounds bases with `'N'`.
     end: The 0-based end position (must be greater than or equal to start).
     strand: The strand of the interval ('+', '-', or '.'). Defaults to '.'
       (unstranded).
@@ -412,6 +414,12 @@ class Interval:
   def resize(self, width: int | None, use_strand: bool = True) -> Self:
     """Resizes the interval to a new width, centered around the original center.
 
+    Near chromosome ends, the resized interval may have `start < 0` or extend
+    past the chromosome length. AlphaGenome model endpoints and
+    `FastaExtractor.extract()` accept partially out-of-bounds intervals and pad
+    overhanging bases with `'N'` to keep the interval centered; call
+    `truncate()` when non-negative coordinates are required for external tools.
+
     Args:
       width: The new width of the interval. None leaves the interval
         unchanged.
@@ -427,16 +435,24 @@ class Interval:
   def resize_inplace(self, width: int | None, use_strand: bool = True) -> None:
     """Resizes the interval in place, centered around the original center.
 
+    Near chromosome ends, the resized interval may have `start < 0` or extend
+    past the chromosome length; AlphaGenome model endpoints and
+    `FastaExtractor.extract()` pad overhanging bases with `'N'` to keep the
+    interval centered.
+
     Args:
       width: The new width of the interval. None leaves the interval
         unchanged.
       use_strand: If True, resizing considers the strand orientation.
     """
-    if width is None or self.width == width:
+    if width is None:
       return
 
     if width < 0:
       raise ValueError(f'Width needs to be > 0. Found: {width}.')
+
+    if self.width == width:
+      return
 
     center = self.center()
     if use_strand and self.negative_strand:
@@ -445,7 +461,6 @@ class Interval:
     else:
       self.start = center - (width + 1) // 2
       self.end = center + width // 2
-    assert self.width == width
 
   def overlaps(self, interval: Self) -> bool:
     """Checks if this interval overlaps with another interval."""

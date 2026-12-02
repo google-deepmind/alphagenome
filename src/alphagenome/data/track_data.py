@@ -254,7 +254,8 @@ class TrackData:
 
     if (end - start) % self.resolution != 0:
       raise ValueError(
-          f'end - start needs to be to be divisible by {self.resolution=}'
+          f'end - start ({end - start}) needs to be divisible by'
+          f' {self.resolution=}.'
       )
 
     sl = slice(self.bin_index(start), self.bin_index(end))
@@ -299,9 +300,7 @@ class TrackData:
         is not fully contained within the current interval.
     """
     if self.interval is None:
-      raise ValueError(
-          '.interval is needs to be specified for slice_by_interval.'
-      )
+      raise ValueError('.interval needs to be specified for slice_by_interval.')
     if not self.interval.contains(interval):
       raise ValueError(
           f'Interval {self.interval=} does not fully contain {interval=}.'
@@ -312,6 +311,12 @@ class TrackData:
     if match_resolution and self.resolution != 1:
       start = int(np.floor(start / self.resolution) * self.resolution)
       end = int(np.ceil(end / self.resolution) * self.resolution)
+    elif (end - start) % self.resolution != 0:
+      raise ValueError(
+          f'Interval width ({end - start}) needs to be divisible by'
+          f' {self.resolution=}. Pass match_resolution=True to align'
+          ' automatically.'
+      )
     return self.slice_by_positions(start, end)
 
   def pad(self, start_pad: int, end_pad: int) -> 'TrackData':
@@ -483,15 +488,27 @@ class TrackData:
     else:
       return self.upsample(resolution, aggregation_type)
 
-  def filter_tracks(self, mask: np.ndarray | list[bool]) -> 'TrackData':
+  def filter_tracks(
+      self, mask: np.ndarray | list[bool] | pd.Series
+  ) -> 'TrackData':
     """Filters tracks by a boolean mask.
 
     Args:
-      mask: A boolean mask to select tracks.
+      mask: A boolean mask (`np.ndarray`, `list[bool]`, or boolean `pd.Series`)
+        to select tracks.
 
     Returns:
       A new `TrackData` object with the filtered tracks.
+
+    Raises:
+      ValueError: If `mask` is a `pd.Series` without a boolean dtype.
     """
+    if isinstance(mask, pd.Series):
+      if not pd.api.types.is_bool_dtype(mask):
+        raise ValueError(
+            f'Boolean mask Series expected, got dtype={mask.dtype}.'
+        )
+      mask = mask.to_numpy(dtype=bool)
     return TrackData(
         self.values[..., mask],
         resolution=self.resolution,
@@ -801,6 +818,92 @@ class TrackData:
         resolution=self.resolution,
         interval=self.interval,
         uns=self.uns,
+    )
+
+  def align_alternate(self, variant: genome.Variant) -> 'TrackData':
+    """Aligns an alternate-allele 1-bp TrackData back to reference coordinates.
+
+    Matches server-side indel alignment: insertions collapse the anchor and
+    inserted bases via `max`, shift downstream bases left, and zero-pad up to
+    `len(alt) - len(ref)` trailing positions; deletions zero-fill deleted
+    positions and shift downstream bases right; SNVs/MNVs return a copy.
+
+    Assumes left-aligned VCF variants (use
+    `genome.normalize_variant(variant, fasta_extractor)` with a local FASTA for
+    unnormalized variants) and ascending genomic coordinates (call before
+    `slice_by_interval()` for insertions and before `reverse_complement()`).
+
+    Args:
+      variant: The `genome.Variant` whose alternate allele produced `self`.
+
+    Returns:
+      A new `TrackData` aligned to reference coordinates.
+
+    Raises:
+      ValueError: If `interval` is None, `resolution != 1`, `values.ndim != 2`,
+        `variant` alleles are empty, or `variant` falls outside `interval`.
+    """
+    if self.interval is None:
+      raise ValueError('interval must be set to align indel tracks.')
+    if self.resolution != 1:
+      raise ValueError(
+          f'align_alternate requires 1-bp resolution, got {self.resolution}.'
+      )
+    if self.values.ndim != 2:
+      raise ValueError(
+          'align_alternate requires 1D TrackData, got'
+          f' shape={self.values.shape}.'
+      )
+    if not variant.reference_bases or not variant.alternate_bases:
+      raise ValueError(
+          f'align_alternate requires non-empty alleles, got {variant}.'
+      )
+    interval = self.interval
+    if (
+        variant.chromosome != interval.chromosome
+        or variant.start < interval.start
+        or variant.end > interval.end
+    ):
+      raise ValueError(
+          f'Variant {variant} does not fall within interval {interval}.'
+      )
+
+    ins_len = len(variant.alternate_bases) - len(variant.reference_bases)
+    if ins_len == 0:
+      return self.copy()
+
+    values = self.values
+    seq_len = values.shape[0]
+    var_start = (
+        variant.start
+        - interval.start
+        + min(len(variant.reference_bases), len(variant.alternate_bases))
+        - 1
+    )
+
+    aligned = np.zeros_like(values)
+    if ins_len > 0:
+      aligned[:var_start] = values[:var_start]
+      ins_end = min(var_start + ins_len + 1, seq_len)
+      aligned[var_start] = np.max(values[var_start:ins_end], axis=0)
+      downstream_len = seq_len - ins_end
+      if downstream_len > 0:
+        aligned[var_start + 1 : var_start + 1 + downstream_len] = values[
+            ins_end:seq_len
+        ]
+    else:
+      del_len = -ins_len
+      aligned[: min(var_start + 1, seq_len)] = values[
+          : min(var_start + 1, seq_len)
+      ]
+      downstream_start = var_start + 1 + del_len
+      if downstream_start < seq_len:
+        aligned[downstream_start:seq_len] = values[
+            var_start + 1 : seq_len - del_len
+        ]
+
+    return dataclasses.replace(
+        self, values=aligned, metadata=self.metadata.copy()
     )
 
 

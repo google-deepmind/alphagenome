@@ -22,6 +22,7 @@ import math
 from typing import TypeAlias
 
 from alphagenome.models.v1 import dna_output
+from alphagenome.models.v1 import organism as organism_lib
 
 from alphagenome.protos.v1 import dna_model_pb2
 import anndata
@@ -495,6 +496,10 @@ class PolyadenylationScorer:
   distal PASs, where the sets of proximal and distal PASs are the PASs upstream
   or downstream of any given 3' cleavage site respectively.
 
+  Note: `requested_output` is `OutputType.RNA_SEQ`, so `tidy_scores()` sets
+  `output_type == 'RNA_SEQ'`. Filter on the `variant_scorer` column to separate
+  `PolyadenylationScorer` rows from other RNA-seq scorers.
+
   Attributes:
     base_variant_scorer: The base variant scorer.
     name: The name of the scorer (a composite of the above attributes that
@@ -676,14 +681,40 @@ the subset supported for a given organism.
 """
 
 
+_SUPPORTED_ORGANISMS: immutabledict.immutabledict[
+    int, dna_model_pb2.Organism
+] = immutabledict.immutabledict(
+    {int(o.to_proto()): o.to_proto() for o in organism_lib.Organism}
+)
+
+
+def _normalize_organism(
+    organism: organism_lib.Organism | dna_model_pb2.Organism.ValueType,
+) -> dna_model_pb2.Organism:
+  """Converts an `Organism` enum or proto enum to a validated proto value."""
+  if isinstance(organism, organism_lib.Organism):
+    return organism.to_proto()
+  if (
+      isinstance(organism, int)
+      and not isinstance(organism, (bool, enum.Enum))
+      and (validated := _SUPPORTED_ORGANISMS.get(organism)) is not None
+  ):
+    return validated
+  raise ValueError(
+      f'Unsupported organism: {organism!r}. Expected a dna_client.Organism '
+      'or dna_model_pb2.Organism value.'
+  )
+
+
 def get_recommended_scorers(
-    organism: dna_model_pb2.Organism,
+    organism: organism_lib.Organism | dna_model_pb2.Organism.ValueType,
 ) -> list[VariantScorerTypes]:
   """Returns the recommended variant scorers for a given organism."""
+  resolved_organism = _normalize_organism(organism)
   return [
       scorer
       for scorer in RECOMMENDED_VARIANT_SCORERS.values()
-      if organism in SUPPORTED_ORGANISMS[scorer.base_variant_scorer]
+      if resolved_organism in SUPPORTED_ORGANISMS[scorer.base_variant_scorer]
   ]
 
 
@@ -691,6 +722,7 @@ def tidy_anndata(
     adata: anndata.AnnData,
     match_gene_strand: bool = True,
     include_extended_metadata: bool = True,
+    stringify_objects: bool = False,
 ) -> pd.DataFrame:
   """Formats an `AnnData` score as a tidy DataFrame.
 
@@ -711,6 +743,9 @@ def tidy_anndata(
       gtex tissue, transcription factor, and histone mark, if available. If
       False, only includes minimal metadata columns required to unique identify
       a track withing a given output type: track_name and track_strand.
+    stringify_objects: If True, converts `scored_interval` and `variant_id`
+      columns from `genome.Interval` / `genome.Variant` objects to `str` so the
+      resulting DataFrame can be written directly to Parquet.
 
   Returns:
     A pandas DataFrame with one score per row. The DataFrame includes
@@ -784,11 +819,13 @@ def tidy_anndata(
 
   # Construct score dataframe.
   df = pd.merge(var, obs, how='cross')
-  df['scored_interval'] = adata.uns['interval']
+  interval = adata.uns['interval']
+  df['scored_interval'] = str(interval) if stringify_objects else interval
 
   # Add id and scorer information depending on the type of score.
   if 'variant_scorer' in adata.uns:
-    df['variant_id'] = adata.uns['variant']
+    variant = adata.uns['variant']
+    df['variant_id'] = str(variant) if stringify_objects else variant
     df['output_type'] = adata.uns['variant_scorer'].requested_output.name
     df['variant_scorer'] = str(adata.uns['variant_scorer'])
     id_columns = ['variant_id', 'scored_interval']
@@ -826,6 +863,7 @@ def tidy_scores(
     scores: Sequence[anndata.AnnData] | Sequence[Sequence[anndata.AnnData]],
     match_gene_strand: bool = True,
     include_extended_metadata: bool = True,
+    stringify_objects: bool = False,
 ) -> pd.DataFrame | None:
   """Formats scores into a tidy (long) pandas DataFrame.
 
@@ -858,6 +896,8 @@ def tidy_scores(
       mismatched gene and track strands are removed.
     include_extended_metadata: Argument passed to `tidy_anndata` to include
       additional metadata columns where available.
+    stringify_objects: Argument passed to `tidy_anndata` to convert
+      `scored_interval` and `variant_id` columns to `str` for Parquet export.
 
   Returns:
     One row per score, with the columns below.
@@ -873,6 +913,9 @@ def tidy_scores(
       - gene_strand: Strand of the gene ('+', '-', '.'), or None if not
         applicable.
       - output_type: Type of the output from the model (e.g. RNA_SEQ, DNASE).
+        Note that `PolyadenylationScorer` scores `OutputType.RNA_SEQ` and thus
+        reports `'RNA_SEQ'`; filter on `variant_scorer` to distinguish scorers
+        sharing an `output_type`.
       - interval_scorer (when applicable): Name of the interval scorer used.
       - variant_scorer (when applicable): Name of the variant scorer used.
       - track_name: Name of the output track (e.g. UBERON:0036149 total
@@ -901,7 +944,12 @@ def tidy_scores(
   """
   if isinstance(scores, Sequence):
     tidied_anndata = [
-        tidy_anndata(adata, match_gene_strand, include_extended_metadata)
+        tidy_anndata(
+            adata,
+            match_gene_strand=match_gene_strand,
+            include_extended_metadata=include_extended_metadata,
+            stringify_objects=stringify_objects,
+        )
         for adata in itertools.chain.from_iterable(
             scores  # pyrefly: ignore[bad-argument-type]
         )

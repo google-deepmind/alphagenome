@@ -17,8 +17,9 @@
 `JunctionData` stores splice junction data for a given transcript or interval.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import dataclasses
+import operator
 from typing import Any
 
 from alphagenome import typing
@@ -103,19 +104,31 @@ class JunctionData:
       return None
 
   # Track order / subset wrangling:
-  def filter_tracks(self, mask: np.ndarray | list[bool]) -> 'JunctionData':
+  def filter_tracks(
+      self, mask: np.ndarray | list[bool] | pd.Series
+  ) -> 'JunctionData':
     """Filters tracks by a boolean mask.
 
     Args:
-      mask: A boolean mask to select tracks.
+      mask: A boolean mask (`np.ndarray`, `list[bool]`, or boolean `pd.Series`)
+        to select tracks.
 
     Returns:
       A new `JunctionData` object with the filtered tracks.
+
+    Raises:
+      ValueError: If `mask` is a `pd.Series` without a boolean dtype.
     """
+    if isinstance(mask, pd.Series):
+      if not pd.api.types.is_bool_dtype(mask):
+        raise ValueError(
+            f'Boolean mask Series expected, got dtype={mask.dtype}.'
+        )
+      mask = mask.to_numpy(dtype=bool)
     return JunctionData(
         junctions=self.junctions,
         values=self.values[:, mask],
-        metadata=self.metadata.loc[mask],
+        metadata=self.metadata.iloc[mask],
         interval=self.interval,
         uns=self.uns,
     )
@@ -139,7 +152,12 @@ class JunctionData:
     )
 
   def normalize_values(self, total_k: float = 10.0) -> 'JunctionData':
-    """Normalizes the values by the k value."""
+    """Normalizes non-negative junction values to sum to `total_k`."""
+    if np.any(self.values < 0):
+      raise ValueError(
+          'Cannot normalize JunctionData with negative values (such as signed'
+          ' diffs).'
+      )
     values = self.values * total_k / self.values.sum()
     return JunctionData(
         junctions=self.junctions,
@@ -246,6 +264,94 @@ class JunctionData:
     new_metadata = self.metadata.copy()
     new_metadata[name] = value
     return dataclasses.replace(self, metadata=new_metadata)
+
+  def _combine(
+      self,
+      other: 'JunctionData',
+      op: Callable[[np.ndarray, np.ndarray], np.ndarray],
+  ) -> 'JunctionData':
+    """Combines two `JunctionData` objects element-wise across their union."""
+    if not isinstance(other, JunctionData):
+      raise TypeError(
+          f'Unsupported type "{type(other)}". Must be a JunctionData object.'
+      )
+    if self.num_tracks != other.num_tracks or not np.array_equal(
+        self.names, other.names
+    ):
+      raise ValueError(
+          'JunctionData objects must have matching tracks; got'
+          f' {list(self.names)!r} vs {list(other.names)!r}.'
+      )
+    if self.interval != other.interval:
+      raise ValueError(
+          'JunctionData objects must have matching intervals; got'
+          f' {self.interval!r} vs {other.interval!r}.'
+      )
+
+    def _strip_k(j: genome.Interval) -> genome.Interval:
+      if isinstance(j, genome.Junction) and j.k is not None:
+        return dataclasses.replace(j, k=None)
+      return j
+
+    if np.array_equal(self.junctions, other.junctions):
+      return dataclasses.replace(
+          self,
+          junctions=np.array(
+              [_strip_k(j) for j in self.junctions], dtype=object
+          ),
+          values=op(self.values, other.values),
+          metadata=self.metadata.copy(),
+      )
+
+    self_map, other_map, objs = {}, {}, {}
+    for j, row in zip(self.junctions, self.values, strict=True):
+      key = (j.chromosome, j.strand, j.start, j.end)
+      if key in self_map:
+        raise ValueError(f'Duplicate junction {j} in left JunctionData.')
+      self_map[key], objs[key] = row, j
+    for j, row in zip(other.junctions, other.values, strict=True):
+      key = (j.chromosome, j.strand, j.start, j.end)
+      if key in other_map:
+        raise ValueError(f'Duplicate junction {j} in right JunctionData.')
+      other_map[key] = row
+      objs.setdefault(key, j)
+
+    all_keys = sorted(objs)
+    dtype = np.result_type(self.values.dtype, other.values.dtype)
+    zero_row = np.zeros(self.num_tracks, dtype=dtype)
+    junctions = np.array([_strip_k(objs[k]) for k in all_keys], dtype=object)
+    values = np.stack(
+        [
+            op(self_map.get(k, zero_row), other_map.get(k, zero_row))
+            for k in all_keys
+        ],
+        axis=0,
+    ).astype(dtype, copy=False)
+    return dataclasses.replace(
+        self, junctions=junctions, values=values, metadata=self.metadata.copy()
+    )
+
+  def __add__(self, other: 'JunctionData') -> 'JunctionData':
+    """Adds two `JunctionData` objects element-wise across their union."""
+    return self._combine(other, operator.add)
+
+  def __sub__(self, other: 'JunctionData') -> 'JunctionData':
+    """Subtracts `other` from `self` element-wise across their union.
+
+    Signed diffs may contain negative values for lost junctions. Note that
+    `normalize_values()` raises `ValueError` on negative values, and
+    `plot_components.Sashimi` only renders non-negative arcs (`k >= 0`): inspect
+    `.values` directly (or plot gains and `abs` losses separately), and pass
+    `k_threshold=-np.inf` to `get_junctions_to_plot()` to retain negative `k`
+    values.
+
+    Args:
+      other: The `JunctionData` object to subtract from `self`.
+
+    Returns:
+      A new `JunctionData` with `self - other` values across their union.
+    """
+    return self._combine(other, operator.sub)
 
 
 def get_junctions_to_plot(

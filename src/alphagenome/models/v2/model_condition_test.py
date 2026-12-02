@@ -41,6 +41,62 @@ class ConditionTest(parameterized.TestCase):
     with self.assertRaisesRegex(ValueError, 'Duplicate ontology types*'):
       model_condition.from_curies(['UBERON:0002371', 'UBERON:0002190'])
 
+  @parameterized.named_parameters(
+      ('single_curie_str', 'UBERON:0002371'),
+      ('composite_curie_str', 'UBERON:0000178_CL:0001054'),
+  )
+  def test_from_curies_bare_str_raises(self, curie_str: str):
+    with self.assertRaisesRegex(
+        TypeError, 'ontology_curies must be an iterable of CURIE strings'
+    ):
+      model_condition.from_curies(curie_str)
+
+  def test_from_curies_composite_item_raises(self):
+    with self.assertRaisesRegex(
+        ValueError, 'Composite condition string.*from_str'
+    ):
+      model_condition.from_curies(['UBERON:0000178_CL:0001054'])
+
+  def test_from_curies_generator(self):
+    parsed = model_condition.from_curies(
+        c for c in ['UBERON:0000178', 'CL:0001054']
+    )
+    self.assertEqual(
+        parsed,
+        model_condition.ModelCondition(
+            uberon=ontology.from_curie('UBERON:0000178'),
+            cl=ontology.from_curie('CL:0001054'),
+        ),
+    )
+
+  @parameterized.named_parameters(
+      (
+          'single_curie',
+          'UBERON:0002371',
+          model_condition.ModelCondition(
+              uberon=ontology.from_curie('UBERON:0002371')
+          ),
+      ),
+      (
+          'composite_curie',
+          'UBERON:0000178_CL:0001054',
+          model_condition.ModelCondition(
+              uberon=ontology.from_curie('UBERON:0000178'),
+              cl=ontology.from_curie('CL:0001054'),
+          ),
+      ),
+  )
+  def test_from_str(
+      self, condition_str: str, expected: model_condition.ModelCondition
+  ):
+    parsed = model_condition.from_str(condition_str)
+    self.assertEqual(parsed, expected)
+    self.assertEqual(str(parsed), condition_str)
+
+  def test_from_str_empty_raises(self):
+    with self.assertRaisesRegex(ValueError, 'non-empty'):
+      model_condition.from_str('')
+
   def test_ontology_terms(self):
     condition_metadata = model_condition.ModelCondition(
         clo=ontology.from_curie('CLO:0021752'),

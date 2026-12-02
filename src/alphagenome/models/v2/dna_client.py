@@ -88,9 +88,10 @@ class ModelVersion(enum.Enum):
   :func:`alphagenome.data.fold_intervals.get_fold_names`).
 
   Attributes:
-    ALL_FOLDS: Model trained on all folds (default).
-    FOLD_1: Cross-validation model holding out `fold3` (valid) and `fold4`
-      (test).
+    ALL_FOLDS: Distilled model trained across all folds (default).
+    FOLD_1: Distilled cross-validation model holding out `fold3` (valid) and
+      `fold4` (test). Its cell encoder masks out genes outside `FOLD_1` training
+      intervals to prevent data leakage.
   """
 
   ALL_FOLDS = enum.auto()  # Default model version if None explicitly set.
@@ -517,7 +518,40 @@ def _convert_condition_to_proto(
   """Convert ontology terms or curies to unique list of OntologyTerm protos."""
   if isinstance(condition, model_condition.ModelCondition):
     return condition.to_proto()
-  return model_condition.from_curies(condition.split('_')).to_proto()
+  return model_condition.from_str(condition).to_proto()
+
+
+# Applied to scoring and gradient endpoints; predict_* intentionally allows
+# [*OutputType] with a reference condition= (server omits denoised tracks).
+def _validate_cell_conditioning_outputs(
+    output_types: Iterable[OutputType],
+    cell_conditioning: anndata.AnnData | None,
+) -> None:
+  """Raises ValueError if cell-conditioning-only outputs lack conditioning."""
+  if cell_conditioning is not None:
+    return
+  for output_type in output_types:
+    if output_type in variant_scorers_lib.CELL_CONDITIONING_ONLY_OUTPUT_TYPES:
+      raise ValueError(
+          f'OutputType.{output_type.name} requires `cell_conditioning=`'
+          ' (cannot be used with a reference `condition=`).'
+      )
+
+
+def _validate_output_type(
+    output_type: OutputType,
+) -> dna_model_pb2_v2.OutputType:
+  """Validates a single OutputType enum and returns its proto value."""
+  return dna_output.validate_output_type(output_type).to_proto()
+
+
+def _convert_requested_outputs(
+    requested_outputs: Iterable[OutputType],
+) -> list[dna_model_pb2_v2.OutputType]:
+  """Validates and converts requested OutputType enums to protos."""
+  return [
+      o.to_proto() for o in dna_output.validate_output_types(requested_outputs)
+  ]
 
 
 def validate_sequence_length(length: int):
@@ -597,9 +631,7 @@ class DnaClient(dna_model.DnaModel):
           f' invalid characters: "{invalid_characters}"'
       )
     validate_sequence_length(len(sequence))
-    requested_output_protos = [
-        o.to_proto() for o in dict.fromkeys(requested_outputs)
-    ]
+    requested_output_protos = _convert_requested_outputs(requested_outputs)
     request = dna_model_service_pb2.PredictSequenceRequest(
         sequence=sequence,
         organism=organism.to_proto(),
@@ -648,9 +680,7 @@ class DnaClient(dna_model.DnaModel):
         cell_conditioning, cell_condition_name, organism
     )
     validate_sequence_length(interval.width)
-    requested_output_protos = [
-        o.to_proto() for o in dict.fromkeys(requested_outputs)
-    ]
+    requested_output_protos = _convert_requested_outputs(requested_outputs)
     request = dna_model_service_pb2.PredictIntervalRequest(
         interval=interval.to_proto(),
         organism=organism.to_proto(),
@@ -699,9 +729,7 @@ class DnaClient(dna_model.DnaModel):
         cell_conditioning, cell_condition_name, organism
     )
     validate_sequence_length(interval.width)
-    requested_output_protos = [
-        o.to_proto() for o in dict.fromkeys(requested_outputs)
-    ]
+    requested_output_protos = _convert_requested_outputs(requested_outputs)
     request = dna_model_service_pb2.PredictVariantRequest(
         interval=interval.to_proto(),
         variant=variant.to_proto(),
@@ -767,6 +795,10 @@ class DnaClient(dna_model.DnaModel):
           'Too many interval scorers requested, '
           f'maximum allowed: {MAX_VARIANT_SCORERS_PER_REQUEST}.'
       )
+    _validate_cell_conditioning_outputs(
+        (scorer.requested_output for scorer in interval_scorers),
+        cell_conditioning,
+    )
     if any(
         scorer.width is not None and scorer.width > interval.width
         for scorer in interval_scorers
@@ -855,6 +887,10 @@ class DnaClient(dna_model.DnaModel):
           'Too many variant scorers requested, '
           f'maximum allowed: {MAX_VARIANT_SCORERS_PER_REQUEST}.'
       )
+    _validate_cell_conditioning_outputs(
+        (scorer.requested_output for scorer in variant_scorers),
+        cell_conditioning,
+    )
     request = dna_model_service_pb2.ScoreVariantRequest(
         interval=interval.to_proto(),
         variant=variant.to_proto(),
@@ -918,6 +954,10 @@ class DnaClient(dna_model.DnaModel):
       )
 
     validate_sequence_length(interval.width)
+    _validate_cell_conditioning_outputs(
+        (scorer.requested_output for scorer in variant_scorers),
+        cell_conditioning,
+    )
     if ism_interval.negative_strand:
       raise ValueError('ISM interval must be on the positive strand.')
 
@@ -1120,11 +1160,13 @@ class DnaClient(dna_model.DnaModel):
           f'sequence_length must be {SEQUENCE_LENGTH_100KB} or'
           f' {SEQUENCE_LENGTH_1MB}, got {sequence_length}.'
       )
+    output_type_proto = _validate_output_type(requested_output)
+    _validate_cell_conditioning_outputs([requested_output], cell_conditioning)
     request = dna_model_service_pb2.PredictIntervalGradientsRequest(
         sequence_length=sequence_length,
         organism=organism.to_proto(),
         target=dna_model_pb2_v2.InputGradientTarget(
-            output_type=requested_output.to_proto(), gene_id=gene_id
+            output_type=output_type_proto, gene_id=gene_id
         ),
         model_version=self._model_version,
     )

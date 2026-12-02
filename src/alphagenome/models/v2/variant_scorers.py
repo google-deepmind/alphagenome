@@ -22,6 +22,8 @@ from typing import TypeAlias
 
 from alphagenome.protos.v1 import dna_model_pb2 as dna_model_pb2_v1
 from alphagenome.models.v2 import dna_output
+from alphagenome.models.v2 import organism as organism_lib
+
 from alphagenome.protos.v2 import dna_model_pb2 as dna_model_pb2_v2
 import anndata
 import immutabledict
@@ -588,6 +590,10 @@ class PolyadenylationScorer:
   distal PASs, where the sets of proximal and distal PASs are the PASs upstream
   or downstream of any given 3' cleavage site respectively.
 
+  Note: `requested_output` is `OutputType.RNA_SEQ`, so `tidy_scores()` sets
+  `output_type == 'RNA_SEQ'`. Filter on the `variant_scorer` column to separate
+  `PolyadenylationScorer` rows from other RNA-seq scorers.
+
   Attributes:
     base_variant_scorer: The base variant scorer.
     name: The name of the scorer (a composite of the above attributes that
@@ -795,14 +801,40 @@ CELL_CONDITIONING_ONLY_OUTPUT_TYPES = frozenset(
 )
 
 
+_SUPPORTED_ORGANISMS: immutabledict.immutabledict[
+    int, dna_model_pb2_v1.Organism
+] = immutabledict.immutabledict(
+    {int(o.to_proto()): o.to_proto() for o in organism_lib.Organism}
+)
+
+
+def _normalize_organism(
+    organism: organism_lib.Organism | dna_model_pb2_v1.Organism.ValueType,
+) -> dna_model_pb2_v1.Organism:
+  """Converts an `Organism` enum or proto enum to a validated proto value."""
+  if isinstance(organism, organism_lib.Organism):
+    return organism.to_proto()
+  if (
+      isinstance(organism, int)
+      and not isinstance(organism, (bool, enum.Enum))
+      and (validated := _SUPPORTED_ORGANISMS.get(organism)) is not None
+  ):
+    return validated
+  raise ValueError(
+      f'Unsupported organism: {organism!r}. Expected a dna_client.Organism '
+      'or dna_model_pb2.Organism value.'
+  )
+
+
 def get_recommended_scorers(
-    organism: dna_model_pb2_v1.Organism,
+    organism: organism_lib.Organism | dna_model_pb2_v1.Organism.ValueType,
     cell_conditioning: bool = False,
 ) -> list[VariantScorerTypes]:
   """Returns the recommended variant scorers for a given organism.
 
   Args:
-    organism: Organism to return recommended scorers for.
+    organism: Organism (`dna_client.Organism` or `dna_model_pb2.Organism`) to
+      return recommended scorers for.
     cell_conditioning: Whether the scorers will be used with expression
       conditioning (`cell_conditioning=`). When True, includes
       `'SC_GENE_EXPRESSION_DENOISED'` (denoised single-cell gene expression; one
@@ -812,10 +844,11 @@ def get_recommended_scorers(
   Returns:
     List of recommended variant scorers.
   """
+  resolved_organism = _normalize_organism(organism)
   return [
       scorer
       for scorer in RECOMMENDED_VARIANT_SCORERS.values()
-      if organism in SUPPORTED_ORGANISMS[scorer.base_variant_scorer]
+      if resolved_organism in SUPPORTED_ORGANISMS[scorer.base_variant_scorer]
       and (
           cell_conditioning
           or scorer.requested_output not in CELL_CONDITIONING_ONLY_OUTPUT_TYPES
@@ -828,6 +861,7 @@ def tidy_anndata(
     match_gene_strand: bool = True,
     include_extended_metadata: bool = True,
     filter_protein_coding: bool = False,
+    stringify_objects: bool = False,
 ) -> pd.DataFrame:
   """Formats an `AnnData` score as a tidy DataFrame.
 
@@ -850,6 +884,9 @@ def tidy_anndata(
       within a given output type: track_name and track_strand.
     filter_protein_coding: If True, filters the DataFrame to retain only rows
       where `gene_type == 'protein_coding'`.
+    stringify_objects: If True, converts `scored_interval` and `variant_id`
+      columns from `genome.Interval` / `genome.Variant` objects to `str` so the
+      resulting DataFrame can be written directly to Parquet.
 
   Returns:
     A pandas DataFrame with one score per row. The DataFrame includes
@@ -916,11 +953,13 @@ def tidy_anndata(
 
   # Construct score dataframe.
   df = pd.merge(var, obs, how='cross')
-  df['scored_interval'] = adata.uns['interval']
+  interval = adata.uns['interval']
+  df['scored_interval'] = str(interval) if stringify_objects else interval
 
   # Add id and scorer information depending on the type of score.
   if 'variant_scorer' in adata.uns:
-    df['variant_id'] = adata.uns['variant']
+    variant = adata.uns['variant']
+    df['variant_id'] = str(variant) if stringify_objects else variant
     df['output_type'] = adata.uns['variant_scorer'].requested_output.name
     df['variant_scorer'] = str(adata.uns['variant_scorer'])
     id_columns = ['variant_id', 'scored_interval']
@@ -969,6 +1008,7 @@ def tidy_scores(
     match_gene_strand: bool = True,
     include_extended_metadata: bool = True,
     filter_protein_coding: bool = False,
+    stringify_objects: bool = False,
 ) -> pd.DataFrame | None:
   """Formats scores into a tidy (long) pandas DataFrame.
 
@@ -1003,6 +1043,8 @@ def tidy_scores(
       additional metadata columns where available.
     filter_protein_coding: Argument passed to `tidy_anndata` to filter rows to
       only those where `gene_type == 'protein_coding'`.
+    stringify_objects: Argument passed to `tidy_anndata` to convert
+      `scored_interval` and `variant_id` columns to `str` for Parquet export.
 
   Returns:
     One row per score, with the columns below.
@@ -1018,6 +1060,9 @@ def tidy_scores(
       - gene_strand: Strand of the gene ('+', '-', '.'), or None if not
         applicable.
       - output_type: Type of the output from the model (e.g. RNA_SEQ, DNASE).
+        Note that `PolyadenylationScorer` scores `OutputType.RNA_SEQ` and thus
+        reports `'RNA_SEQ'`; filter on `variant_scorer` to distinguish scorers
+        sharing an `output_type`.
       - interval_scorer (when applicable): Name of the interval scorer used.
       - variant_scorer (when applicable): Name of the variant scorer used.
       - track_name: Name of the output track (e.g. UBERON:0036149 total
@@ -1058,6 +1103,7 @@ def tidy_scores(
             match_gene_strand=match_gene_strand,
             include_extended_metadata=include_extended_metadata,
             filter_protein_coding=filter_protein_coding,
+            stringify_objects=stringify_objects,
         )
         for adata in itertools.chain.from_iterable(
             scores  # pyrefly: ignore[bad-argument-type]

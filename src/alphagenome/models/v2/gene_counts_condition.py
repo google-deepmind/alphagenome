@@ -78,13 +78,34 @@ def from_anndata(
   else:
     csr = scipy.sparse.csr_matrix(x)
 
+  raw_data = csr.data
+  max_int32 = np.iinfo(np.int32).max
+  if np.issubdtype(raw_data.dtype, np.floating):
+    if not np.all(np.isfinite(raw_data)):
+      raise ValueError("count must be finite (found NaN or Inf)")
+    if np.any(raw_data <= 0):
+      raise ValueError("count must be > 0")
+    if not np.all(raw_data == np.trunc(raw_data)):
+      raise ValueError(
+          "counts must be raw integer UMI counts; found non-integer float"
+          " values (for example, log-normalized or CPM-transformed data)"
+      )
+    if np.any(raw_data >= 2**31):
+      raise ValueError(f"count exceeds int32 maximum ({max_int32})")
+  else:
+    if np.any(raw_data <= 0):
+      raise ValueError("count must be > 0")
+    if (
+        np.issubdtype(raw_data.dtype, np.integer)
+        and np.iinfo(raw_data.dtype).max > max_int32
+        and np.any(raw_data > max_int32)
+    ):
+      raise ValueError(f"count exceeds int32 maximum ({max_int32})")
+
   # Ensure types match proto fields (int32).
   indices = csr.indices.astype(np.int32)
-  data = csr.data.astype(np.int32)
+  data = raw_data.astype(np.int32)
   indptr = csr.indptr
-
-  if np.any(data <= 0):
-    raise ValueError("count must be > 0")
 
   if target is not None:
     conditioning = target

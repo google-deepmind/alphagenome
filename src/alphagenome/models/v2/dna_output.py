@@ -91,6 +91,30 @@ class OutputType(enum.Enum):
     return self.name
 
 
+def validate_output_type(output_type: OutputType) -> OutputType:
+  """Validates that `output_type` is an `OutputType` enum."""
+  if not isinstance(output_type, OutputType):
+    raise TypeError(
+        f'Expected OutputType, got {type(output_type).__name__}'
+        f' ({output_type!r}).'
+    )
+  return output_type
+
+
+def validate_output_types(
+    output_types: Iterable[OutputType],
+) -> list[OutputType]:
+  """Validates an iterable of `OutputType` enums and deduplicates them."""
+  if isinstance(output_types, (str, bytes)) or not isinstance(
+      output_types, Iterable
+  ):
+    raise TypeError(
+        'Expected an iterable of OutputType, got'
+        f' {type(output_types).__name__} ({output_types!r}).'
+    )
+  return [validate_output_type(o) for o in dict.fromkeys(output_types)]
+
+
 @typing.jaxtyped
 @dataclasses.dataclass(frozen=True)
 class Output:
@@ -287,7 +311,11 @@ class Output:
 
     Returns:
       A new `Output` object with only the tracks of the specified output types.
+
+    Raises:
+      TypeError: If `output_types` is not an iterable of `OutputType` enums.
     """
+    output_types = validate_output_types(output_types)
     output_dict = {}
     for field in dataclasses.fields(self):
       output_type = field.metadata['output_type']
@@ -329,7 +357,14 @@ class Output:
         return None
       return output_data1 + output_data2
 
-    return self.map_over_outputs(add_output_data)
+    if self.splice_junctions is not None and other.splice_junctions is not None:
+      splice_junctions = self.splice_junctions + other.splice_junctions
+    else:
+      splice_junctions = None
+    return dataclasses.replace(
+        self.map_over_outputs(add_output_data),
+        splice_junctions=splice_junctions,
+    )
 
   def __sub__(self, other: 'Output') -> 'Output':
     """Subtracts the values of two `Output` objects element-wise.
@@ -348,7 +383,14 @@ class Output:
         return None
       return output_data1 - output_data2
 
-    return self.map_over_outputs(sub_output_data)
+    if self.splice_junctions is not None and other.splice_junctions is not None:
+      splice_junctions = self.splice_junctions - other.splice_junctions
+    else:
+      splice_junctions = None
+    return dataclasses.replace(
+        self.map_over_outputs(sub_output_data),
+        splice_junctions=splice_junctions,
+    )
 
   def with_name_suffix(self, suffix: str) -> 'Output':
     """Returns a new `Output` object with suffixed track names on all tracks."""

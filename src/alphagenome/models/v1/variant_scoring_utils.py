@@ -16,6 +16,9 @@
 
 from collections.abc import Mapping
 
+from alphagenome.data import genome
+
+from alphagenome.protos.v1 import dna_model_pb2
 import anndata
 import numpy as np
 import pandas as pd
@@ -64,6 +67,28 @@ def _calculate_track_masks(
       positive_track_mask & ~duplicate_unstranded_track_mask,
       negative_track_mask & ~duplicate_unstranded_track_mask,
   )
+
+
+def convert_gene_metadata_proto(
+    gene_proto: dna_model_pb2.GeneScorerMetadata,
+) -> dict[str, str | int]:
+  """Converts a GeneScorerMetadata proto to a dictionary."""
+
+  scorer_metadata: dict[str, str | int] = {
+      'gene_id': gene_proto.gene_id,
+  }
+  if gene_proto.HasField('strand'):
+    scorer_metadata['strand'] = str(genome.Strand.from_proto(gene_proto.strand))
+  if gene_proto.HasField('name'):
+    scorer_metadata['gene_name'] = gene_proto.name
+  if gene_proto.HasField('type'):
+    scorer_metadata['gene_type'] = gene_proto.type
+  if gene_proto.HasField('junction_start'):
+    scorer_metadata['junction_Start'] = gene_proto.junction_start
+  if gene_proto.HasField('junction_end'):
+    scorer_metadata['junction_End'] = gene_proto.junction_end
+
+  return scorer_metadata
 
 
 def merge_stranded_track_metadata(

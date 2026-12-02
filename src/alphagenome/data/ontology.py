@@ -87,8 +87,13 @@ def from_curie(ontology_curie: str) -> OntologyTerm:
   try:
     ontology_type, local_id = ontology_curie.split(':')
   except ValueError as e:
+    hint = ''
+    if '_' in ontology_curie and ':' in ontology_curie:
+      parts = ontology_curie.split('_')
+      hint = f' For composite CURIEs, pass separate terms such as {parts!r}.'
     raise ValueError(
         f'Invalid {ontology_curie=}. CURIEs must be of the form <type>:<id>.'
+        f'{hint}'
     ) from e
   try:
     ontology_type = OntologyType[ontology_type]
@@ -105,7 +110,21 @@ def from_curies(ontology_curies: Sequence[str]) -> Sequence[OntologyTerm]:
 
   Returns:
     A list of `OntologyTerm` objects.
+
+  Raises:
+    TypeError: If a bare string is passed instead of a sequence of CURIEs.
   """
+  if isinstance(ontology_curies, (str, bytes)):
+    if isinstance(ontology_curies, str):
+      suggestion = (
+          f' Pass [{ontology_curies!r}] or use from_curie({ontology_curies!r}).'
+      )
+    else:
+      suggestion = ''
+    raise TypeError(
+        'ontology_curies must be a sequence of CURIE strings, not'
+        f' {type(ontology_curies).__name__}.{suggestion}'
+    )
   return [from_curie(curie) for curie in ontology_curies]
 
 

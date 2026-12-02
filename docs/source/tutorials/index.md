@@ -13,6 +13,7 @@
 ../colabs/v2/conditioning_on_single_cell_data
 ../colabs/v2/imputing_unmeasured_tracks
 ../colabs/v2/splicing_variant
+../colabs/v2/working_with_indels
 ../colabs/v2/haplotypes
 ../colabs/v2/ISM
 ../colabs/v2/mouse_predictions
@@ -109,6 +110,14 @@ Check which tracks are observed or imputed for a condition, filter by
 
 Predict, plot, and score splice site, splice site usage, and splice junction
 changes for a variant.
+:::
+
+:::{grid-item-card} Working with indels
+:link: ../colabs/v2/working_with_indels
+:link-type: doc
+
+Align 1-bp alternate tracks with `TrackData.align_alternate`, subtract splice
+junctions directly, and see when to keep insertions unaligned.
 :::
 
 :::{grid-item-card} Analyzing haplotypes

@@ -322,6 +322,12 @@ class GeneExpressionDataTest(parameterized.TestCase):
     )
     self.assertEqual(filtered, expected)
 
+    filtered_series = data.filter_tracks(data.track_metadata['strand'] == '+')
+    self.assertEqual(filtered_series, expected)
+
+    with self.assertRaisesRegex(ValueError, 'Boolean mask Series expected'):
+      data.filter_tracks(pd.Series([0, 1, 2, 3]))
+
   @parameterized.named_parameters(
       ('positive', 'filter_to_positive_strand', ['+', '+'], [0, 2]),
       ('negative', 'filter_to_negative_strand', ['-'], [1]),
@@ -356,6 +362,38 @@ class GeneExpressionDataTest(parameterized.TestCase):
     filtered = filter_method()
     self.assertListEqual(filtered.strands.tolist(), expected_strands)
     self.assertListEqual(filtered.track_metadata.index.tolist(), track_indices)
+
+  def test_filter_genes_by_strand(self):
+    data = gene_expression_data.GeneExpressionData(
+        values=np.arange(6, dtype=np.float32).reshape((3, 2)),
+        track_metadata=pd.DataFrame({
+            'name': ['t1', 't2'],
+            'strand': ['+', '-'],
+        }),
+        gene_metadata=pd.DataFrame({
+            'gene_id': ['g1', 'g2', 'g3'],
+            'strand': ['+', '-', '+'],
+        }),
+        interval=genome.Interval('chr1', 0, 1000),
+    )
+    pos = data.filter_genes_by_strand('+')
+    self.assertEqual(list(pos.gene_metadata['gene_id']), ['g1', 'g3'])
+    self.assertEqual(pos.values.shape, (2, 2))
+    neg = data.filter_genes_by_strand('-')
+    self.assertEqual(list(neg.gene_metadata['gene_id']), ['g2'])
+    self.assertEqual(neg.values.shape, (1, 2))
+
+    with self.assertRaisesRegex(ValueError, 'Strand must be in'):
+      data.filter_genes_by_strand('*')
+
+    no_strand = gene_expression_data.GeneExpressionData(
+        values=np.ones((1, 1), dtype=np.float32),
+        track_metadata=pd.DataFrame({'name': ['t1'], 'strand': ['+']}),
+        gene_metadata=pd.DataFrame({'gene_id': ['g1']}),
+        interval=genome.Interval('chr1', 0, 1000),
+    )
+    with self.assertRaisesRegex(ValueError, "Column 'strand' not found"):
+      no_strand.filter_genes_by_strand('+')
 
   def test_filter_to_observed(self):
     data = gene_expression_data.GeneExpressionData(

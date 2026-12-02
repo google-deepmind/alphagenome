@@ -17,14 +17,13 @@
 import abc
 from collections.abc import Iterable, Sequence
 import concurrent.futures
-import enum
 from typing import Any, TypeVar
 
-from alphagenome.protos.v1 import dna_model_pb2
 from alphagenome.data import genome
 from alphagenome.models.v2 import dna_output
 from alphagenome.models.v2 import interval_scorers as interval_scorers_lib
 from alphagenome.models.v2 import model_condition
+from alphagenome.models.v2 import organism as organism_lib
 from alphagenome.models.v2 import variant_scorers as variant_scorers_lib
 import anndata
 import numpy as np
@@ -33,20 +32,7 @@ import tqdm.auto
 # Default maximum number of workers to use for parallel requests.
 DEFAULT_MAX_WORKERS = 5
 
-
-class Organism(enum.Enum):
-  """Enumeration of all the available organisms.
-
-  Attributes:
-    HOMO_SAPIENS: Human reference genome (GRCh38 / hg38).
-    MUS_MUSCULUS: Mouse reference genome (GRCm38 / mm10).
-  """
-
-  HOMO_SAPIENS = dna_model_pb2.ORGANISM_HOMO_SAPIENS
-  MUS_MUSCULUS = dna_model_pb2.ORGANISM_MUS_MUSCULUS
-
-  def to_proto(self) -> dna_model_pb2.Organism:
-    return self.value
+Organism = organism_lib.Organism
 
 
 _T = TypeVar('_T')

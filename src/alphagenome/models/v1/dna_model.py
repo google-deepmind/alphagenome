@@ -23,9 +23,8 @@ from alphagenome.data import genome
 from alphagenome.data import ontology
 from alphagenome.models.v1 import dna_output
 from alphagenome.models.v1 import interval_scorers as interval_scorers_lib
+from alphagenome.models.v1 import organism as organism_lib
 from alphagenome.models.v1 import variant_scorers as variant_scorers_lib
-
-from alphagenome.protos.v1 import dna_model_pb2
 import anndata
 import tqdm.auto
 
@@ -44,14 +43,14 @@ class ModelVersion(enum.Enum):
 
   Attributes:
     ALL_FOLDS: Distilled model trained across the full genome (default).
-    FOLD_0: Cross-validation model holding out `fold0` (valid) and `fold1`
-      (test).
-    FOLD_1: Cross-validation model holding out `fold3` (valid) and `fold4`
-      (test).
-    FOLD_2: Cross-validation model holding out `fold2` (valid) and `fold5`
-      (test).
-    FOLD_3: Cross-validation model holding out `fold6` (valid) and `fold7`
-      (test).
+    FOLD_0: Cross-validation teacher model holding out `fold0` (valid) and
+      `fold1` (test).
+    FOLD_1: Cross-validation teacher model holding out `fold3` (valid) and
+      `fold4` (test).
+    FOLD_2: Cross-validation teacher model holding out `fold2` (valid) and
+      `fold5` (test).
+    FOLD_3: Cross-validation teacher model holding out `fold6` (valid) and
+      `fold7` (test).
   """
 
   ALL_FOLDS = enum.auto()  # Default model version if None explicitly set.
@@ -61,24 +60,7 @@ class ModelVersion(enum.Enum):
   FOLD_3 = enum.auto()
 
 
-class Organism(enum.Enum):
-  """Enumeration of all the available organisms.
-
-  Attributes:
-    HOMO_SAPIENS: Human reference genome (GRCh38 / hg38).
-    MUS_MUSCULUS: Mouse reference genome (GRCm38 / mm10).
-  """
-
-  HOMO_SAPIENS = dna_model_pb2.ORGANISM_HOMO_SAPIENS
-  MUS_MUSCULUS = dna_model_pb2.ORGANISM_MUS_MUSCULUS
-
-  def to_proto(self) -> dna_model_pb2.Organism:
-    return self.value
-
-  def __lt__(self, other: 'Organism') -> bool:
-    if not isinstance(other, Organism):
-      return NotImplemented
-    return self.value < other.value
+Organism = organism_lib.Organism
 
 
 class DnaModel(metaclass=abc.ABCMeta):

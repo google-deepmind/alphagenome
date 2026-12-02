@@ -32,6 +32,7 @@ from alphagenome.models.v1 import interval_scorers as interval_scorers_lib
 from alphagenome.models.v1 import junction_data_utils
 from alphagenome.models.v1 import track_data_utils
 from alphagenome.models.v1 import variant_scorers as variant_scorers_lib
+from alphagenome.models.v1 import variant_scoring_utils
 
 from alphagenome.protos import tensor_pb2
 from alphagenome.protos.v1 import dna_model_pb2
@@ -339,28 +340,10 @@ def _construct_anndata_from_proto(
   """Helper to construct `AnnData` from a scoring proto."""
   obs = None
   if scorer_metadata:
-    metadata = []
-    for gene_proto in scorer_metadata:
-      scorer_metadata: dict[str, str | int] = {
-          'gene_id': gene_proto.gene_id,
-      }
-      if gene_proto.HasField('strand'):
-        scorer_metadata['strand'] = str(
-            genome.Strand.from_proto(gene_proto.strand)
-        )
-
-      if gene_proto.HasField('name'):
-        scorer_metadata['gene_name'] = gene_proto.name
-      if gene_proto.HasField('type'):
-        scorer_metadata['gene_type'] = gene_proto.type
-      if gene_proto.HasField('junction_start'):
-        scorer_metadata['junction_Start'] = gene_proto.junction_start
-      if gene_proto.HasField('junction_end'):
-        scorer_metadata['junction_End'] = gene_proto.junction_end
-
-      metadata.append(scorer_metadata)
-
-    obs = pd.DataFrame(metadata)
+    obs = pd.DataFrame([
+        variant_scoring_utils.convert_gene_metadata_proto(gene_proto)
+        for gene_proto in scorer_metadata
+    ])
     obs.index = obs.index.map(str)
 
   var = track_data_utils.metadata_from_proto(
@@ -499,6 +482,15 @@ def _convert_ontologies_to_protos(
     return protos
 
 
+def _convert_requested_outputs(
+    requested_outputs: Iterable[OutputType],
+) -> list[dna_model_pb2.OutputType]:
+  """Validates and converts requested OutputType enums to protos."""
+  return [
+      o.to_proto() for o in dna_output.validate_output_types(requested_outputs)
+  ]
+
+
 def validate_sequence_length(length: int):
   """Validate that the input sequence length is supported by the model."""
   if length not in SUPPORTED_SEQUENCE_LENGTHS.values():
@@ -569,9 +561,7 @@ class DnaClient(dna_model.DnaModel):
         sequence=sequence,
         organism=organism.to_proto(),
         ontology_terms=_convert_ontologies_to_protos(ontology_terms),
-        requested_outputs=[
-            o.to_proto() for o in dict.fromkeys(requested_outputs)
-        ],
+        requested_outputs=_convert_requested_outputs(requested_outputs),
         model_version=self._model_version,
     )
     responses = dna_model_service_pb2_grpc.DnaModelServiceStub(
@@ -606,9 +596,7 @@ class DnaClient(dna_model.DnaModel):
         interval=interval.to_proto(),
         organism=organism.to_proto(),
         ontology_terms=_convert_ontologies_to_protos(ontology_terms),
-        requested_outputs=[
-            o.to_proto() for o in dict.fromkeys(requested_outputs)
-        ],
+        requested_outputs=_convert_requested_outputs(requested_outputs),
         model_version=self._model_version,
     )
     responses = dna_model_service_pb2_grpc.DnaModelServiceStub(
@@ -646,9 +634,7 @@ class DnaClient(dna_model.DnaModel):
         variant=variant.to_proto(),
         organism=organism.to_proto(),
         ontology_terms=_convert_ontologies_to_protos(ontology_terms),
-        requested_outputs=[
-            o.to_proto() for o in dict.fromkeys(requested_outputs)
-        ],
+        requested_outputs=_convert_requested_outputs(requested_outputs),
         model_version=self._model_version,
     )
     responses = dna_model_service_pb2_grpc.DnaModelServiceStub(

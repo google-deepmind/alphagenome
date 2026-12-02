@@ -205,9 +205,9 @@ class TrackDataSlicingTest(parameterized.TestCase):
       self.assertEqual(tdata2.width, tdata2.interval.width)
       self.assertEqual(tdata2.width, 2)
       # Fails because (end - start) is not evenly divisible by resolution.
-      with self.assertRaises(ValueError):
+      with self.assertRaisesRegex(ValueError, r'match_resolution=True'):
         tdata.slice_by_interval(genome.Interval('chr1', 1, 4))
-      with self.assertRaises(ValueError):
+      with self.assertRaisesRegex(ValueError, r'match_resolution=True'):
         tdata.slice_by_interval(genome.Interval('chr1', 1, 2))
 
       # Same would work if we set match_resolution=True.
@@ -510,6 +510,19 @@ class TrackDataTrackSubsetTest(parameterized.TestCase):
     self.assertListEqual(list(tdata2.strands), ['-'])
     self.assertEqual(tdata2.metadata['other'].iloc[0], 'foo')
     self.assertEqual(tdata2.values.shape, tuple([2] * num_positional + [1]))
+
+    tdata_series = tdata.filter_tracks(tdata.metadata['strand'] == '-')
+    np.testing.assert_array_equal(tdata_series.values, tdata2.values)
+    pd.testing.assert_frame_equal(tdata_series.metadata, tdata2.metadata)
+
+  def test_filter_tracks_non_boolean_series_raises(self):
+    values = np.arange(6, dtype=np.float32).reshape((2, 3))
+    metadata = pd.DataFrame(
+        {'name': ['a', 'b', 'c'], 'strand': ['+', '-', '.']}
+    )
+    tdata = track_data.TrackData(values, metadata, resolution=1)
+    with self.assertRaisesRegex(ValueError, 'Boolean mask Series expected'):
+      tdata.filter_tracks(pd.Series([0, 1, 2]))
 
   @parameterized.parameters([
       dict(num_positional=0, strand='+'),
@@ -1175,6 +1188,153 @@ class TrackDataHelperMethodsTest(parameterized.TestCase):
     self.assertIn('new_col', updated.metadata.columns)
     self.assertListEqual(list(updated.metadata['new_col']), ['a', 'b', 'c'])
     self.assertNotIn('new_col', tdata.metadata.columns)
+
+
+class AlignAlternateTest(parameterized.TestCase):
+
+  @parameterized.named_parameters(
+      (
+          'snv',
+          0,
+          genome.Variant('chr1', 3, 'A', 'T'),
+          [1, 2, 3, 4, 5, 6],
+          [1, 2, 3, 4, 5, 6],
+      ),
+      (
+          'mnv',
+          0,
+          genome.Variant('chr1', 2, 'ACG', 'TTT'),
+          [1, 2, 3, 4, 5, 6],
+          [1, 2, 3, 4, 5, 6],
+      ),
+      (
+          'ins_1bp',
+          0,
+          genome.Variant('chr1', 3, 'A', 'AT'),
+          [1, 2, 3, 9, 5, 6],
+          [1, 2, 9, 5, 6, 0],
+      ),
+      (
+          'ins_multi_anchor',
+          0,
+          genome.Variant('chr1', 2, 'AC', 'ACGTT'),
+          [1, 2, 4, 9, 3, 8],
+          [1, 2, 9, 0, 0, 0],
+      ),
+      (
+          'ins_right_edge',
+          0,
+          genome.Variant('chr1', 5, 'A', 'ATTT'),
+          [1, 2, 3, 4, 5, 9],
+          [1, 2, 3, 4, 9, 0],
+      ),
+      (
+          'del_2bp_nonzero_start',
+          100,
+          genome.Variant('chr1', 102, 'ACG', 'A'),
+          [1, 2, 5, 6, 7, 8],
+          [1, 2, 0, 0, 5, 6],
+      ),
+      (
+          'del_multi_anchor',
+          0,
+          genome.Variant('chr1', 2, 'ACGT', 'AC'),
+          [1, 2, 3, 6, 7, 8],
+          [1, 2, 3, 0, 0, 6],
+      ),
+      (
+          'del_right_edge',
+          0,
+          genome.Variant('chr1', 4, 'ACG', 'A'),
+          [1, 2, 3, 4, 5, 6],
+          [1, 2, 3, 4, 0, 0],
+      ),
+  )
+  def test_align_alternate(self, interval_start, variant, values, expected):
+    interval = genome.Interval(
+        'chr1', interval_start, interval_start + len(values)
+    )
+    alt = track_data.TrackData(
+        values=np.array(values, dtype=np.float32)[:, None],
+        metadata=pd.DataFrame({'name': ['t0'], 'strand': ['+']}),
+        resolution=1,
+        interval=interval,
+    )
+    aligned = alt.align_alternate(variant)
+    np.testing.assert_allclose(
+        aligned.values, np.array(expected, dtype=np.float32)[:, None]
+    )
+    self.assertEqual(aligned.interval, interval)
+    self.assertFalse(np.shares_memory(aligned.values, alt.values))
+
+  def test_align_alternate_multiple_tracks(self):
+    alt = track_data.TrackData(
+        values=np.array(
+            [[1, 10], [4, 20], [2, 90], [7, 30], [5, 50], [6, 60]],
+            dtype=np.float32,
+        ),
+        metadata=pd.DataFrame({'name': ['t0', 't1'], 'strand': ['+', '-']}),
+        resolution=1,
+        interval=genome.Interval('chr1', 10, 16),
+    )
+    aligned = alt.align_alternate(genome.Variant('chr1', 12, 'G', 'GTT'))
+    np.testing.assert_allclose(
+        aligned.values,
+        np.array(
+            [[1, 10], [7, 90], [5, 50], [6, 60], [0, 0], [0, 0]],
+            dtype=np.float32,
+        ),
+    )
+
+  @parameterized.named_parameters(
+      ('no_interval', (6, 1), 1, None, genome.Variant('chr1', 3, 'A', 'AT')),
+      (
+          'low_res',
+          (4, 1),
+          128,
+          genome.Interval('chr1', 0, 512),
+          genome.Variant('chr1', 3, 'A', 'AT'),
+      ),
+      (
+          '2d_contact',
+          (6, 6, 1),
+          1,
+          genome.Interval('chr1', 0, 6),
+          genome.Variant('chr1', 3, 'A', 'AT'),
+      ),
+      (
+          'out_of_range',
+          (6, 1),
+          1,
+          genome.Interval('chr1', 10, 16),
+          genome.Variant('chr1', 3, 'A', 'AT'),
+      ),
+      (
+          'empty_ref',
+          (6, 1),
+          1,
+          genome.Interval('chr1', 0, 6),
+          genome.Variant('chr1', 1, '', 'A'),
+      ),
+      (
+          'empty_alt',
+          (6, 1),
+          1,
+          genome.Interval('chr1', 0, 6),
+          genome.Variant('chr1', 1, 'A', ''),
+      ),
+  )
+  def test_align_alternate_validation_errors(
+      self, shape, resolution, interval, variant
+  ):
+    td = track_data.TrackData(
+        values=np.ones(shape, dtype=np.float32),
+        metadata=pd.DataFrame({'name': ['t0'], 'strand': ['+']}),
+        resolution=resolution,
+        interval=interval,
+    )
+    with self.assertRaises(ValueError):
+      td.align_alternate(variant)
 
 
 if __name__ == '__main__':

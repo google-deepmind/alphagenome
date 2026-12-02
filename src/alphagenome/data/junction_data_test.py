@@ -106,6 +106,31 @@ class JunctionDataTest(parameterized.TestCase):
     )
     self.assertEqual(filtered, expected)
 
+  def test_filter_tracks_series_and_non_boolean_raises(self):
+    metadata = pd.DataFrame(
+        {'name': ['foo', 'bar'], 'data_source': ['encode', 'gtex']},
+        index=[10, 20],
+    )
+    junctions = np.array([
+        genome.Interval('chr1', 10, 11, '+'),
+        genome.Interval('chr1', 10, 11, '-'),
+    ])
+    values = np.arange(4, dtype=np.float32).reshape((2, 2))
+    jdata = junction_data.JunctionData(junctions, values, metadata)
+
+    filtered = jdata.filter_tracks(jdata.metadata['data_source'] == 'gtex')
+    expected = junction_data.JunctionData(
+        junctions=junctions,
+        values=np.array([[1], [3]], dtype=np.float32),
+        metadata=pd.DataFrame(
+            {'name': ['bar'], 'data_source': ['gtex']}, index=[20]
+        ),
+    )
+    self.assertEqual(filtered, expected)
+
+    with self.assertRaisesRegex(ValueError, 'Boolean mask Series expected'):
+      jdata.filter_tracks(pd.Series([0, 1]))
+
   def test_filter_to_strand(self):
     metadata = pd.DataFrame({
         'name': ['foo', 'bar'],
@@ -348,6 +373,138 @@ class JunctionDataTest(parameterized.TestCase):
         r"Column 'imputation_mode' not found in metadata\. Available columns:",
     ):
       jdata.filter_to_observed()
+
+  def test_sub_and_add_matching_and_union_junctions(self):
+    metadata = pd.DataFrame({'name': ['t0', 't1']})
+    iv = genome.Interval('chr1', 0, 100)
+    j1 = genome.Junction('chr1', 30, 50, '+')
+    j2 = genome.Junction('chr1', 10, 20, '+')
+    j3 = genome.Junction('chr1', 15, 35, '-')
+
+    # Fast path: matching junctions preserve exact row order and Junction type.
+    j_arr = np.array([j1, j2, j3], dtype=object)
+    ref_same = junction_data.JunctionData(
+        j_arr,
+        np.array([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], dtype=np.float32),
+        metadata,
+        iv,
+    )
+    alt_same = junction_data.JunctionData(
+        j_arr,
+        np.array([[2.5, 0.5], [1.0, 4.0], [8.0, 2.0]], dtype=np.float32),
+        metadata,
+        iv,
+    )
+    diff_same = alt_same - ref_same
+    np.testing.assert_array_equal(diff_same.junctions, j_arr)
+    np.testing.assert_allclose(
+        diff_same.values,
+        np.array([[1.5, -1.5], [-2.0, 0.0], [3.0, -4.0]], dtype=np.float32),
+    )
+    np.testing.assert_allclose(
+        (alt_same + ref_same).values,
+        np.array([[3.5, 2.5], [4.0, 8.0], [13.0, 8.0]], dtype=np.float32),
+    )
+
+    # Union path: aligns differing junction sets, zero-fills absent entries.
+    ref = junction_data.JunctionData(
+        np.array([j2, j1], dtype=object),
+        np.array([[1.0, 2.0], [3.0, 4.0]], dtype=np.float32),
+        metadata,
+        iv,
+    )
+    alt = junction_data.JunctionData(
+        np.array([j3, j2], dtype=object),
+        np.array([[5.0, 1.0], [2.5, 0.5]], dtype=np.float32),
+        metadata,
+        iv,
+    )
+    expected_j = np.array([j2, j1, j3], dtype=object)
+    diff_union = alt - ref
+    self.assertEqual(
+        diff_union,
+        junction_data.JunctionData(
+            expected_j,
+            np.array([[1.5, -1.5], [-3.0, -4.0], [5.0, 1.0]], dtype=np.float32),
+            metadata,
+            iv,
+        ),
+    )
+    self.assertIsInstance(diff_union.junctions[0], genome.Junction)
+    self.assertEqual(
+        alt + ref,
+        junction_data.JunctionData(
+            expected_j,
+            np.array([[3.5, 2.5], [3.0, 4.0], [5.0, 1.0]], dtype=np.float32),
+            metadata,
+            iv,
+        ),
+    )
+
+    # Non-None single-allele k is cleared on both fast and union paths.
+    jk_a = genome.Junction('chr1', 10, 20, '+', k=5)
+    jk_b = genome.Junction('chr1', 10, 20, '+', k=12)
+    jd_a = junction_data.JunctionData(
+        np.array([jk_a], dtype=object),
+        np.array([[5.0, 1.0]], dtype=np.float32),
+        metadata,
+        iv,
+    )
+    jd_b = junction_data.JunctionData(
+        np.array([jk_b], dtype=object),
+        np.array([[12.0, 4.0]], dtype=np.float32),
+        metadata,
+        iv,
+    )
+    fast_diff = jd_a - jd_a
+    union_diff = jd_b - jd_a
+    self.assertIsNone(fast_diff.junctions[0].k)
+    self.assertIsNone(union_diff.junctions[0].k)
+    self.assertEqual(jk_a.k, 5)
+    self.assertEqual(jk_b.k, 12)
+
+  def test_sub_and_add_validation_and_normalize_negative(self):
+    meta_a = pd.DataFrame({'name': ['t0']})
+    meta_b = pd.DataFrame({'name': ['t1']})
+    iv = genome.Interval('chr1', 0, 100)
+    j = genome.Interval('chr1', 10, 20, '+')
+    empty = junction_data.JunctionData(
+        np.array([], dtype=object), np.empty((0, 1), dtype=np.float32), meta_a
+    )
+    self.assertEmpty((empty - empty).junctions)
+
+    with self.assertRaisesRegex(TypeError, 'Must be a JunctionData object'):
+      _ = empty - 1.0  # pyrefly: ignore[unsupported-operation]
+    with self.assertRaisesRegex(ValueError, 'must have matching tracks'):
+      _ = empty - junction_data.JunctionData(
+          np.array([], dtype=object), np.empty((0, 1), dtype=np.float32), meta_b
+      )
+
+    one = junction_data.JunctionData(
+        np.array([j]), np.array([[1.0]], dtype=np.float32), meta_a, iv
+    )
+    with self.assertRaisesRegex(ValueError, 'must have matching intervals'):
+      _ = one - junction_data.JunctionData(
+          np.array([j]), np.array([[1.0]], dtype=np.float32), meta_a, None
+      )
+
+    dup = junction_data.JunctionData(
+        np.array([j, j]), np.array([[1.0], [2.0]], dtype=np.float32), meta_a, iv
+    )
+    with self.assertRaisesRegex(ValueError, 'Duplicate junction .* in left'):
+      _ = dup - one
+    with self.assertRaisesRegex(ValueError, 'Duplicate junction .* in right'):
+      _ = one - dup
+
+    signed = junction_data.JunctionData(
+        np.array([j]), np.array([[-1.0]], dtype=np.float32), meta_a, iv
+    )
+    with self.assertRaisesRegex(ValueError, 'negative values'):
+      signed.normalize_values()
+    zeros = junction_data.JunctionData(
+        np.array([j]), np.zeros((1, 1), dtype=np.float32), meta_a, iv
+    )
+    self.assertEqual(zeros.normalize_values().values.shape, (1, 1))
 
 
 if __name__ == '__main__':

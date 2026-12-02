@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 import dataclasses
+from typing import Any
 from unittest import mock
 
 from absl.testing import absltest
@@ -3000,6 +3001,94 @@ class ClientTest(parameterized.TestCase):
           organism=dna_client.Organism.MUS_MUSCULUS,
           cell_conditioning=cell_conditioning_adata,
           cell_condition_name='test_cell',
+      )
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='bare_string',
+          requested_outputs='RNA_SEQ',
+          expected_regex=r'Expected an iterable of OutputType',
+      ),
+      dict(
+          testcase_name='single_enum',
+          requested_outputs=dna_client.OutputType.RNA_SEQ,
+          expected_regex=r'Expected an iterable of OutputType',
+      ),
+      dict(
+          testcase_name='string_element',
+          requested_outputs=['RNA_SEQ'],
+          expected_regex=r'Expected OutputType, got str',
+      ),
+      dict(
+          testcase_name='int_element',
+          requested_outputs=[123],
+          expected_regex=r'Expected OutputType, got int',
+      ),
+  )
+  def test_predict_interval_rejects_non_output_type(
+      self, requested_outputs: Any, expected_regex: str
+  ):
+    mock_channel = mock.create_autospec(grpc.Channel, instance=True)
+    model = dna_client.DnaClient(channel=mock_channel)
+    with self.assertRaisesRegex(TypeError, expected_regex):
+      model.predict_interval(
+          interval=genome.Interval('chr1', 0, 16_384),
+          requested_outputs=requested_outputs,
+          condition='CL:0000182',
+      )
+
+  def test_predict_interval_gradients_rejects_string_output_type(self):
+    mock_channel = mock.create_autospec(grpc.Channel, instance=True)
+    model = dna_client.DnaClient(channel=mock_channel)
+    invalid_output: Any = 'RNA_SEQ'
+    with self.assertRaisesRegex(TypeError, r'Expected OutputType, got str'):
+      model.predict_interval_gradients(
+          gene_id='ENSG00000134243',
+          requested_output=invalid_output,
+          condition='CL:0000182',
+      )
+
+  def test_sc_gene_expression_denoised_rejected_without_cell_conditioning(self):
+    mock_channel = mock.create_autospec(grpc.Channel, instance=True)
+    model = dna_client.DnaClient(channel=mock_channel)
+    interval = genome.Interval('chr1', 0, 16_384)
+    variant = genome.Variant('chr1', 100, 'A', 'G')
+    denoised = dna_client.OutputType.SC_GENE_EXPRESSION_DENOISED
+    denoised_vs = variant_scorers.RECOMMENDED_VARIANT_SCORERS[
+        'SC_GENE_EXPRESSION_DENOISED'
+    ]
+    denoised_is = interval_scorers.GeneMaskScorer(
+        requested_output=denoised,
+        width=2001,
+        aggregation_type=interval_scorers.IntervalAggregationType.MEAN,
+    )
+    err_regex = r'SC_GENE_EXPRESSION_DENOISED requires `cell_conditioning=`'
+
+    with self.assertRaisesRegex(ValueError, err_regex):
+      model.score_variant(
+          interval=interval,
+          variant=variant,
+          condition='CL:0000182',
+          variant_scorers=[denoised_vs],
+      )
+    with self.assertRaisesRegex(ValueError, err_regex):
+      model.score_interval(
+          interval=interval,
+          condition='CL:0000182',
+          interval_scorers=[denoised_is],
+      )
+    with self.assertRaisesRegex(ValueError, err_regex):
+      model.score_ism_variants(
+          interval=interval,
+          ism_interval=genome.Interval('chr1', 100, 102),
+          condition='CL:0000182',
+          variant_scorers=[denoised_vs],
+      )
+    with self.assertRaisesRegex(ValueError, err_regex):
+      model.predict_interval_gradients(
+          gene_id='ENSG00000134243',
+          requested_output=denoised,
+          condition='CL:0000182',
       )
 
 

@@ -16,6 +16,7 @@ from collections.abc import Mapping
 
 from absl.testing import absltest
 from absl.testing import parameterized
+from alphagenome.protos.v1 import dna_model_pb2
 from alphagenome.models.v1 import variant_scoring_utils
 import anndata
 import numpy as np
@@ -37,6 +38,42 @@ class VariantScoringUtilsTest(parameterized.TestCase):
     assert isinstance(layers, Mapping)
     for k, v in expected_layers.items():
       np.testing.assert_array_equal(layers[k], v)
+
+  @parameterized.named_parameters(
+      dict(
+          testcase_name='RequiredFieldsOnly',
+          gene_proto=dna_model_pb2.GeneScorerMetadata(
+              gene_id='ENSG00000100342'
+          ),
+          expected={'gene_id': 'ENSG00000100342'},
+      ),
+      dict(
+          testcase_name='AllFields',
+          gene_proto=dna_model_pb2.GeneScorerMetadata(
+              gene_id='ENSG00000100342',
+              strand=dna_model_pb2.STRAND_POSITIVE,
+              name='APOL1',
+              type='protein_coding',
+              junction_start=100,
+              junction_end=200,
+          ),
+          expected={
+              'gene_id': 'ENSG00000100342',
+              'strand': '+',
+              'gene_name': 'APOL1',
+              'gene_type': 'protein_coding',
+              'junction_Start': 100,
+              'junction_End': 200,
+          },
+      ),
+  )
+  def test_convert_gene_metadata_proto(
+      self,
+      gene_proto: dna_model_pb2.GeneScorerMetadata,
+      expected: dict[str, str | int],
+  ):
+    result = variant_scoring_utils.convert_gene_metadata_proto(gene_proto)
+    self.assertEqual(result, expected)
 
   @parameterized.named_parameters(
       dict(
