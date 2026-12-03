@@ -444,6 +444,10 @@ class ClientTest(parameterized.TestCase):
     self.assertEqual(actual.uns['interval'], expected.uns['interval'])
     if 'variant' in expected.uns:
       self.assertEqual(actual.uns['variant'], expected.uns['variant'])
+    if 'variant_scorer' in expected.uns or 'variant_scorer' in actual.uns:
+      self.assertEqual(
+          actual.uns['variant_scorer'], expected.uns['variant_scorer']
+      )
     np.testing.assert_array_equal(actual.X, expected.X)
     if 'quantiles' in expected.layers:  # pyrefly: ignore[not-iterable]
       actual_q = actual.layers['quantiles']  # pyrefly: ignore[bad-index]
@@ -1990,10 +1994,28 @@ class ClientTest(parameterized.TestCase):
                           'interval': genome.Interval('chr1', 0, 16_384),
                           'variant_scorer': variant_scorers.CenterMaskScorer(
                               requested_output=dna_client.OutputType.ATAC,
-                              width=10_001,
+                              width=501,
                               aggregation_type=(
                                   variant_scorers.AggregationType.DIFF_MEAN
                               ),
+                          ),
+                      },
+                  ),
+                  anndata.AnnData(
+                      X=np.ones((5, 10)),
+                      obs=pd.DataFrame({'gene_id': [f'{i}' for i in range(5)]}),
+                      var=pd.DataFrame({
+                          'name': [f'{i}' for i in range(10)],
+                          'strand': ['.'] * 10,
+                          'biosample_curie': ['UBERON:0000005'] * 10,
+                          'imputation_mode': ['imputed'] * 10,
+                          'biosample_type': ['tissue'] * 10,
+                          'biosample_name': ['sample'] * 10,
+                      }),
+                      uns={
+                          'interval': genome.Interval('chr1', 0, 16_384),
+                          'variant_scorer': (
+                              variant_scorers.PolyadenylationScorer()
                           ),
                       },
                   ),
@@ -2033,7 +2055,7 @@ class ClientTest(parameterized.TestCase):
                           'interval': genome.Interval('chr1', 0, 16_384),
                           'variant_scorer': variant_scorers.CenterMaskScorer(
                               requested_output=dna_client.OutputType.ATAC,
-                              width=10_001,
+                              width=501,
                               aggregation_type=(
                                   variant_scorers.AggregationType.DIFF_MEAN
                               ),
@@ -2077,7 +2099,7 @@ class ClientTest(parameterized.TestCase):
                           'interval': genome.Interval('chr1', 0, 16_384),
                           'variant_scorer': variant_scorers.CenterMaskScorer(
                               requested_output=dna_client.OutputType.ATAC,
-                              width=10_001,
+                              width=501,
                               aggregation_type=(
                                   variant_scorers.AggregationType.DIFF_MEAN
                               ),
@@ -2201,7 +2223,7 @@ class ClientTest(parameterized.TestCase):
       for output, example_output in zip(outputs, example_scores, strict=True):
         expected = example_output.copy()
         expected.uns['variant'] = expected_variant
-        self._assert_anndata_equal(expected, output)
+        self._assert_anndata_equal(output, expected)
 
     expected_requests = []
     for position in range(
@@ -2230,6 +2252,139 @@ class ClientTest(parameterized.TestCase):
       )
 
     self.assertCountEqual(expected_requests, received_requests)
+
+  @parameterized.named_parameters(
+      dict(testcase_name='default_scorers', requested_scorers=()),
+      dict(
+          testcase_name='custom_scorers',
+          requested_scorers=[
+              variant_scorers.CenterMaskScorer(
+                  requested_output=dna_client.OutputType.ATAC,
+                  width=501,
+                  aggregation_type=variant_scorers.AggregationType.DIFF_MEAN,
+              ),
+              variant_scorers.PolyadenylationScorer(),
+          ],
+      ),
+  )
+  def test_score_ism_variants_tidy_scores(self, requested_scorers):
+    interval = genome.Interval('chr1', 0, 16_384)
+    ism_interval = genome.Interval('chr1', 10, 21)
+    expected_scorers = (
+        requested_scorers
+        or variant_scorers.get_recommended_scorers(
+            dna_client.Organism.HOMO_SAPIENS.to_proto()
+        )
+    )
+
+    var_df = pd.DataFrame({
+        'name': ['track_0'],
+        'strand': ['.'],
+        'biosample_curie': ['UBERON:0000005'],
+        'imputation_mode': ['imputed'],
+        'biosample_type': ['tissue'],
+        'biosample_name': ['sample'],
+    })
+
+    def _mock_generate(request, metadata):
+      del metadata
+      chunk = genome.Interval.from_proto(request.ism_interval)
+      variants = ism.ism_variants(chunk, 'A' * chunk.width)
+      per_variant_scores = [
+          anndata.AnnData(
+              X=np.full((1, 1), float(i), dtype=np.float32),
+              var=var_df.copy(),
+              uns={'interval': interval},
+          )
+          for i in range(len(request.variant_scorers))
+      ]
+      all_outputs = []
+      for variant in variants:
+        response = _generate_variant_scoring_proto(
+            scores=per_variant_scores,
+            response_proto_type=dna_model_service_pb2.ScoreIsmVariantResponse,
+            variant=variant,
+        )
+        all_outputs.extend(response.outputs)
+      return dna_model_service_pb2.ScoreIsmVariantResponse(outputs=all_outputs)
+
+    mock_channel, _ = _create_mock_channel_and_stub(_mock_generate)
+    model = dna_client.DnaClient(channel=mock_channel)
+    ism_scores = model.score_ism_variants(
+        interval=interval,
+        ism_interval=ism_interval,
+        condition=model_condition.from_proto(
+            dna_model_pb2_v2.Condition(uberon=4)
+        ),
+        variant_scorers=requested_scorers,
+        progress_bar=False,
+    )
+    self.assertLen(ism_scores, 33)
+    for group in ism_scores:
+      self.assertEqual(
+          [adata.uns['variant_scorer'] for adata in group],
+          list(expected_scorers),
+      )
+
+    tidy_df = variant_scorers.tidy_scores(ism_scores)
+    self.assertIsNotNone(tidy_df)
+    assert tidy_df is not None
+    self.assertLen(tidy_df, 33 * len(expected_scorers))
+    self.assertEqual(
+        set(tidy_df['variant_scorer']), {str(s) for s in expected_scorers}
+    )
+    self.assertEqual(
+        set(tidy_df['output_type']),
+        {s.requested_output.name for s in expected_scorers},
+    )
+
+  def test_score_ism_variants_mismatched_score_count_raises(self):
+    interval = genome.Interval('chr1', 0, 16_384)
+    variant = genome.Variant('chr1', 11, 'A', 'C')
+    single_score = [
+        anndata.AnnData(
+            X=np.zeros((1, 1), dtype=np.float32),
+            var=pd.DataFrame({
+                'name': ['track_0'],
+                'strand': ['.'],
+                'biosample_curie': ['UBERON:0000005'],
+                'imputation_mode': ['imputed'],
+                'biosample_type': ['tissue'],
+                'biosample_name': ['sample'],
+            }),
+            uns={'interval': interval},
+        )
+    ]
+
+    def _mock_generate(request, metadata):
+      del request, metadata
+      return _generate_variant_scoring_proto(
+          scores=single_score,
+          response_proto_type=dna_model_service_pb2.ScoreIsmVariantResponse,
+          variant=variant,
+      )
+
+    mock_channel, _ = _create_mock_channel_and_stub(_mock_generate)
+    model = dna_client.DnaClient(channel=mock_channel)
+    with self.assertRaisesRegex(
+        ValueError, r'Expected 2 scores for variant chr1:11:A>C, got 1\.'
+    ):
+      model.score_ism_variants(
+          interval=interval,
+          ism_interval=genome.Interval('chr1', 10, 11),
+          condition=model_condition.from_proto(
+              dna_model_pb2_v2.Condition(uberon=4)
+          ),
+          variant_scorers=[
+              variant_scorers.CenterMaskScorer(
+                  requested_output=dna_client.OutputType.ATAC,
+                  width=501,
+                  aggregation_type=variant_scorers.AggregationType.DIFF_MEAN,
+              ),
+              variant_scorers.PolyadenylationScorer(),
+          ],
+          progress_bar=False,
+      )
 
   def test_score_negative_strand_ism_interval_raises_error(self):
     model = dna_client.DnaClient(channel=mock.create_autospec(grpc.Channel))
@@ -2649,6 +2804,14 @@ class ClientTest(parameterized.TestCase):
     self.assertLen(outputs_list, 1)
     outputs = outputs_list[0]
     self.assertLen(outputs, 1)
+    self.assertEqual(
+        outputs[0].uns['variant_scorer'],
+        variant_scorers.CenterMaskScorer(
+            requested_output=dna_client.OutputType.ATAC,
+            width=None,
+            aggregation_type=variant_scorers.AggregationType.DIFF_MEAN,
+        ),
+    )
     self.assertIn('biosample_name', outputs[0].var.columns)
     self.assertTrue((outputs[0].var['biosample_name'] == 'cell_0').all())
     for name in outputs[0].var['name']:

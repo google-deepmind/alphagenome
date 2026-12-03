@@ -802,10 +802,10 @@ class DnaClient(dna_model.DnaModel):
     Returns:
       List of variant scores for each variant in the ISM interval.
     """
-    if not variant_scorers:
-      variant_scorers = variant_scorers_lib.get_recommended_scorers(
-          organism.to_proto()
-      )
+    resolved_variant_scorers = (
+        variant_scorers
+        or variant_scorers_lib.get_recommended_scorers(organism.to_proto())
+    )
 
     validate_sequence_length(interval.width)
     if ism_interval.negative_strand:
@@ -832,7 +832,7 @@ class DnaClient(dna_model.DnaModel):
           interval=interval.to_proto(),
           ism_interval=ism_interval.to_proto(),
           organism=organism.to_proto(),
-          variant_scorers=[vs.to_proto() for vs in variant_scorers],
+          variant_scorers=[vs.to_proto() for vs in resolved_variant_scorers],
           model_version=self._model_version,
           interval_variant=interval_variant.to_proto()
           if interval_variant is not None
@@ -860,12 +860,21 @@ class DnaClient(dna_model.DnaModel):
       ):
         ism_scores.extend(future.result())
 
-    # Group scores by variant.
+    # Group scores by variant and attach the matching variant scorer.
     ism_scores_by_variant: dict[str, list[anndata.AnnData]] = {}
     for variant_score in ism_scores:
       ism_scores_by_variant.setdefault(
           str(variant_score.uns['variant']), []
       ).append(variant_score)
+
+    for variant_key, group in ism_scores_by_variant.items():
+      if len(group) != len(resolved_variant_scorers):
+        raise ValueError(
+            f'Expected {len(resolved_variant_scorers)} scores for variant'
+            f' {variant_key}, got {len(group)}.'
+        )
+      for adata, scorer in zip(group, resolved_variant_scorers, strict=True):
+        adata.uns['variant_scorer'] = scorer
 
     return list(ism_scores_by_variant.values())
 
