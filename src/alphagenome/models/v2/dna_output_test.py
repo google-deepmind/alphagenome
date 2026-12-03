@@ -647,6 +647,10 @@ class OutputTest(parameterized.TestCase):
     )
     df = output_metadata.concatenate()
     self.assertLen(df, 42)
+    self.assertListEqual(
+        df['output_type'].tolist(), ['ATAC'] * 32 + ['DNASE'] * 10
+    )
+    self.assertTrue(all(isinstance(v, str) for v in df['output_type']))
 
   def test_output_with_name_suffix(self):
     junctions = junction_data.JunctionData(

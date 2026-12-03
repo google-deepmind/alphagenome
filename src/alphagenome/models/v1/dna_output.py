@@ -453,12 +453,13 @@ class OutputMetadata:
 
     Returns:
       A pandas DataFrame containing all the track metadata, with an additional
-      column 'output_type' specifying the type of each track.
+      string column 'output_type' specifying the `OutputType` name of each
+      track (e.g. 'ATAC', 'RNA_SEQ').
     """
     df_list = []
     for output_type in OutputType:
       if (df := self.get(output_type)) is not None:
-        df_list.append(df.assign(output_type=output_type))
+        df_list.append(df.assign(output_type=output_type.name))
     df = pd.concat(df_list)
     assert isinstance(df, pd.DataFrame)
     return df
