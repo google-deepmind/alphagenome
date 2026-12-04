@@ -36,12 +36,18 @@ and this project adheres to
 -   Updated documentation and FAQs with single-cell variant score interpretation
     guidelines, indel handling, `ModelVersion` checkpoints, `plot_components`
     height options, and out-of-bounds interval padding.
+-   Updated `OutputMetadata.concatenate()` (v1 and v2) to emit `OutputType`
+    string names instead of enum objects in the `output_type` column for Parquet
+    compatibility.
 
 ### Fixed
 
 -   `get_recommended_scorers()` (v1 and v2) silently returning an empty list
     when passed `dna_client.Organism` enum values.
 -   Removed erroneous `None` check in `Interval.resize()`.
+-   Attached `variant_scorer` to `AnnData.uns` in v1 and v2
+    `DnaClient.score_ism_variants()` (matching `score_variant()`) so ISM outputs
+    work with `tidy_scores()`.
 
 ## [2.0.0]
 
