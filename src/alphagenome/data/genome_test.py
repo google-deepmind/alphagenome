@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import sys
 from unittest import mock
 
 from absl.testing import absltest
@@ -231,6 +232,92 @@ class IntervalTest(parameterized.TestCase):
     self.assertEqual(i2.end, 5)
 
     self.assertEqual(interval.center(), 15)
+
+  @parameterized.named_parameters(
+      ('disjoint_before', -20, -10, 10, 0, 0),
+      ('disjoint_after', 20, 30, 10, 10, 10),
+      ('touching_before', -10, 0, 10, 0, 0),
+      ('touching_after', 10, 20, 10, 10, 10),
+      ('partial_before', -5, 5, 10, 0, 5),
+      ('partial_after', 5, 15, 10, 5, 10),
+      ('spanning', -5, 15, 10, 0, 10),
+      ('contained', 2, 8, 10, 2, 8),
+      ('exact_reference', 0, 10, 10, 0, 10),
+      ('empty_at_start', 0, 0, 10, 0, 0),
+      ('empty_inside', 5, 5, 10, 5, 5),
+      ('empty_at_end', 10, 10, 10, 10, 10),
+      ('empty_disjoint_before', -10, -10, 10, 0, 0),
+      ('empty_disjoint_after', 20, 20, 10, 10, 10),
+  )
+  def test_truncate(
+      self,
+      start: int,
+      end: int,
+      reference_length: int,
+      expected_start: int,
+      expected_end: int,
+  ):
+    for strand in genome.STRAND_OPTIONS:
+      interval = genome.Interval('chr1', start, end, strand=strand)
+      truncated = interval.truncate(reference_length)
+      expected = genome.Interval(
+          'chr1', expected_start, expected_end, strand=strand
+      )
+      self.assertEqual(truncated, expected)
+      self.assertEqual(truncated.width, expected_end - expected_start)
+      self.assertTrue(truncated.within_reference(reference_length))
+      self.assertEqual(genome.Interval.from_str(str(truncated)), truncated)
+      self.assertEqual(
+          genome.Interval.from_proto(truncated.to_proto()), truncated
+      )
+      self.assertEqual(truncated.truncate(reference_length), truncated)
+
+  def test_truncate_default_reference_length(self):
+    before = genome.Interval('chr1', -20, -10).truncate()
+    self.assertEqual(before, genome.Interval('chr1', 0, 0))
+    self.assertEqual(before.width, 0)
+    self.assertTrue(before.within_reference())
+
+    after = genome.Interval(
+        'chr1', sys.maxsize + 10, sys.maxsize + 20
+    ).truncate()
+    self.assertEqual(after, genome.Interval('chr1', sys.maxsize, sys.maxsize))
+    self.assertEqual(after.width, 0)
+    self.assertTrue(after.within_reference())
+    self.assertEqual(genome.Interval.from_str(str(after)), after)
+    self.assertEqual(genome.Interval.from_proto(after.to_proto()), after)
+
+  @parameterized.parameters(
+      (-20, -10),
+      (20, 30),
+      (-5, 5),
+      (2, 8),
+  )
+  def test_truncate_preserves_and_copies_metadata(self, start: int, end: int):
+    for strand in genome.STRAND_OPTIONS:
+      info = {'nested': [1, 2]}
+      interval = genome.Interval(
+          'chr1', start, end, strand=strand, name='test_name', info=info
+      )
+      truncated = interval.truncate(10)
+      self.assertIsNot(truncated, interval)
+      self.assertEqual(truncated.strand, strand)
+      self.assertEqual(truncated.name, 'test_name')
+      self.assertEqual(truncated.info, {'nested': [1, 2]})
+      truncated.info['nested'].append(3)
+      truncated.info['extra'] = True
+      self.assertEqual(interval.info, {'nested': [1, 2]})
+
+  @parameterized.parameters(0, -1, -10)
+  def test_truncate_invalid_reference_length_raises(
+      self, reference_length: int
+  ):
+    for start, end in ((2, 8), (-20, -10), (20, 30)):
+      interval = genome.Interval('chr1', start, end)
+      with self.assertRaisesRegex(
+          ValueError, 'Reference length should be larger than 0.'
+      ):
+        interval.truncate(reference_length)
 
   def test_pad_does_not_mutate(self):
     interval = genome.Interval('chr1', 100, 200)
