@@ -295,8 +295,8 @@ class Interval:
     if self.within_reference(reference_length):
       return obj
     else:
-      obj.start = max(self.start, 0)
-      obj.end = min(self.end, reference_length)
+      obj.start = min(max(self.start, 0), reference_length)
+      obj.end = min(max(self.end, 0), reference_length)
       return obj
 
   def center(self, use_strand: bool = True) -> int:
