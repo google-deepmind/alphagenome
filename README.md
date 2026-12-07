@@ -262,3 +262,7 @@ following:
     information at https://www.gencodegenes.org/pages/publications.html and
     further acknowledgements can be found at
     https://www.gencodegenes.org/pages/gencode.html.
+
+## Related MCP tools
+
+- [NCBI ClinVar Genetics MCP](https://mcpstamp.com/free-servers/ncbi-clinvar-genetics-mcp/) provides zero-key lookups of ClinVar genetic variant pathogenicity and clinical significance for AI agents.
