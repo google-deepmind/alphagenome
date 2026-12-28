@@ -195,6 +195,90 @@ class VariantScoringUtilsTest(parameterized.TestCase):
           ),
       ),
       dict(
+          testcase_name='MergeGeneScoresUnstrandedBetweenStranded',
+          scores=anndata.AnnData(
+              X=np.array(
+                  [
+                      [0.0, 1.0, 4.0, np.nan, np.nan],
+                      [np.nan, np.nan, 5.0, 2.0, 3.0],
+                  ],
+                  dtype=np.float32,
+              ),
+              obs=pd.DataFrame(
+                  {'gene_id': ['gene_a', 'gene_b'], 'strand': ['+', '-']},
+                  index=['0', '1'],
+              ),
+              var=pd.DataFrame(
+                  {
+                      'name': ['t1', 't2', 't3', 't1', 't2'],
+                      'strand': ['+', '+', '.', '-', '-'],
+                  },
+                  index=['0', '1', '2', '3', '4'],
+              ),
+              layers={
+                  'quantiles': np.array(
+                      [
+                          [0.1, 0.2, 0.4, np.nan, np.nan],
+                          [np.nan, np.nan, 0.5, 0.7, 0.8],
+                      ],
+                      dtype=np.float32,
+                  ),
+              },
+          ),
+          expected=anndata.AnnData(
+              X=np.array(
+                  [[0.0, 1.0, 4.0], [2.0, 3.0, 5.0]], dtype=np.float32
+              ),
+              obs=pd.DataFrame(
+                  {'gene_id': ['gene_a', 'gene_b'], 'strand': ['+', '-']},
+                  index=['0', '1'],
+              ),
+              var=pd.DataFrame(
+                  {'name': ['t1', 't2', 't3'], 'strand': '.'},
+                  index=['0', '1', '2'],
+              ),
+              layers={
+                  'quantiles': np.array(
+                      [[0.1, 0.2, 0.4], [0.7, 0.8, 0.5]], dtype=np.float32
+                  ),
+              },
+          ),
+      ),
+      dict(
+          testcase_name='MergeGeneScoresNegativeBeforeUnstrandedAndPositive',
+          scores=anndata.AnnData(
+              X=np.array(
+                  [
+                      [np.nan, 10.0, 1.0],
+                      [2.0, 20.0, np.nan],
+                  ],
+                  dtype=np.float32,
+              ),
+              obs=pd.DataFrame(
+                  {'gene_id': ['gene_a', 'gene_b'], 'strand': ['+', '-']},
+                  index=['0', '1'],
+              ),
+              var=pd.DataFrame(
+                  {
+                      'name': ['t1', 't2', 't1'],
+                      'strand': ['-', '.', '+'],
+                  },
+                  index=['0', '1', '2'],
+              ),
+          ),
+          expected=anndata.AnnData(
+              X=np.array([[10.0, 1.0], [20.0, 2.0]], dtype=np.float32),
+              obs=pd.DataFrame(
+                  {'gene_id': ['gene_a', 'gene_b'], 'strand': ['+', '-']},
+                  index=['0', '1'],
+              ),
+              var=pd.DataFrame(
+                  {'name': ['t2', 't1'], 'strand': '.'},
+                  index=['0', '1'],
+              ),
+          ),
+      ),
+      dict(
           testcase_name='MergeGeneScoresWithLayers',
           scores=anndata.AnnData(
               X=np.array(

@@ -158,13 +158,19 @@ def merge_stranded_gene_tracks(
   if validate_tracks:
     _validate_track_metadata(scores.var)
 
-  positive_track_mask, negative_track_mask = _calculate_track_masks(scores.var)
+  positive_track_mask, _ = _calculate_track_masks(scores.var)
+  positive_track_indices = np.flatnonzero(positive_track_mask)
+  negative_track_indices = positive_track_indices.copy()
+  track_strands = scores.var['strand'].to_numpy()
+  negative_track_indices[track_strands[positive_track_indices] == '+'] = (
+      np.flatnonzero(track_strands == '-')
+  )
 
   gene_strands = (scores.obs['strand'] == '+').values
 
   def _merge_scores(values: np.ndarray) -> np.ndarray:
-    positive_track_scores = values[:, positive_track_mask]
-    negative_track_scores = values[:, negative_track_mask]
+    positive_track_scores = values[:, positive_track_indices]
+    negative_track_scores = values[:, negative_track_indices]
 
     return np.where(
         gene_strands[:, np.newaxis],
