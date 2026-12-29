@@ -449,7 +449,7 @@ class Interval:
     if self.width == width:
       return
 
-    center = self.center()
+    center = self.center(use_strand=use_strand)
     if use_strand and self.negative_strand:
       self.start = center - width // 2
       self.end = center + (width + 1) // 2
