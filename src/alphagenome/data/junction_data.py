@@ -240,7 +240,7 @@ class JunctionData:
       self, interval: genome.Interval
   ) -> 'JunctionData':
     """Returns the intersection of the junctions and the interval."""
-    mask = np.array([j.overlaps(interval) for j in self.junctions])
+    mask = np.array([j.overlaps(interval) for j in self.junctions], dtype=bool)
     return JunctionData(
         junctions=self.junctions[mask],
         values=self.values[mask, :],
