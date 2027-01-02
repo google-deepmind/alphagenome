@@ -221,6 +221,35 @@ class JunctionDataTest(parameterized.TestCase):
     )
     self.assertEqual(filtered, expected)
 
+  def test_intersect_with_interval_empty(self):
+    original = junction_data.JunctionData(
+        junctions=np.array([], dtype=object),
+        values=np.empty((0, 2), dtype=np.float32),
+        metadata=pd.DataFrame({'name': ['foo', 'bar']}, index=[10, 20]),
+        interval=genome.Interval('chr1', 0, 100),
+        uns={'source': 'test'},
+    )
+    filtered = original.intersect_with_interval(genome.Interval('chr1', 8, 17))
+    self.assertEqual(filtered, original)
+    self.assertEqual(filtered.junctions.shape, (0,))
+    self.assertEqual(filtered.values.shape, (0, 2))
+    self.assertEqual(filtered.values.dtype, np.float32)
+
+  def test_intersect_with_interval_after_disjoint_intersection(self):
+    original = junction_data.JunctionData(
+        junctions=np.array([genome.Interval('chr1', 10, 20, '+')]),
+        values=np.array([[1, 2]], dtype=np.float32),
+        metadata=pd.DataFrame({'name': ['foo', 'bar']}),
+        interval=genome.Interval('chr1', 0, 100),
+        uns={'source': 'test'},
+    )
+    empty = original.intersect_with_interval(genome.Interval('chr1', 30, 40))
+    self.assertEmpty(empty.junctions)
+    self.assertEqual(empty.values.shape, (0, 2))
+    self.assertEqual(
+        empty.intersect_with_interval(genome.Interval('chr1', 0, 100)), empty
+    )
+
   @parameterized.parameters([
       dict(
           name='foo',
